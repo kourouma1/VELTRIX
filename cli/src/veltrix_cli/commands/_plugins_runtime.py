@@ -3,7 +3,7 @@
 from pathlib import Path
 
 from veltrix_cli.config.store import EffectiveSettings
-from veltrix_cli.net import DnsClient, SafeHttpClient
+from veltrix_cli.net import DnsClient, SafeHttpClient, SafeTlsClient
 from veltrix_cli.paths import data_dir, ensure_private_dir
 from veltrix_cli.plugins.base import PluginContext
 from veltrix_cli.plugins.registry import PluginInfo
@@ -18,6 +18,7 @@ class Runtime:
         self.settings = settings
         self.http = SafeHttpClient(timeout=network.timeout_seconds, user_agent=network.user_agent)
         self.dns = DnsClient(timeout=network.timeout_seconds)
+        self.tls = SafeTlsClient(timeout=network.timeout_seconds)
 
     def context_factory(self) -> ContextFactory:
         def build(info: PluginInfo) -> PluginContext:
@@ -29,6 +30,7 @@ class Runtime:
                 user_agent=self.settings.profile.network.user_agent,
                 http=self.http,
                 dns=self.dns,
+                tls=self.tls if info.method == "direct" else None,  # scope checks come on top, per run
                 cache_dir=self._private_cache(info.name),
             )
 

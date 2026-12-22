@@ -90,10 +90,11 @@
 {% for entity, facts in data.observations.items() %}
 <h3>{{ entity }}</h3>
 <table>
-  <tr><th>{{ _("Type") }}</th><th>{{ _("Value") }}</th><th>{{ _("Source") }}</th><th>{{ _("Confidence") }}</th><th>{{ _("Last seen") }}</th></tr>
+  <tr><th>{{ _("Type") }}</th><th>{{ _("Value") }}</th><th>{{ _("Source") }}</th><th>{{ _("Method") }}</th><th>{{ _("Confidence") }}</th><th>{{ _("Last seen") }}</th></tr>
   {% for f in facts %}
   <tr><td class="mono">{{ f.type }}</td><td class="mono">{{ f.value }}</td>
       <td>{% if f.source_url %}<a href="{{ f.source_url }}" rel="noreferrer noopener">{{ f.source }}</a>{% else %}{{ f.source }}{% endif %}</td>
+      <td>{{ _(f.method) }}</td>
       <td title="{{ f.confidence_reason or '' }}">{{ confidence(f.confidence) }}</td><td>{{ f.last_seen_at | when }}</td></tr>
   {% endfor %}
 </table>

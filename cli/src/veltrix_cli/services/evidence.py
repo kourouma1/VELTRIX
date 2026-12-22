@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from veltrix_cli.errors import NotFoundError, StorageError, ValidationError
-from veltrix_cli.net import DnsAnswer, HttpClient, HttpResponse, Resolver
+from veltrix_cli.net import AllowHost, DnsAnswer, HttpClient, HttpResponse, Resolver, TlsInfo, TlsProber
 from veltrix_cli.paths import ensure_private_dir
 from veltrix_cli.sanitize import clean_text
 from veltrix_cli.services import audit
@@ -44,7 +44,7 @@ Redactor = Callable[[str, bytes], bytes]
 
 @dataclass(frozen=True)
 class RawResponse:
-    kind: str  # http | dns
+    kind: str  # http | dns | tls
     locator: str
     status: int | None
     media_type: str | None
@@ -82,8 +82,15 @@ class RecordingHttp:
         self._recorder = recorder
         self._redact = redact
 
-    def get_json(self, url: str, *, max_bytes: int | None = None, timeout: float | None = None) -> HttpResponse:
-        response = self._inner.get_json(url, max_bytes=max_bytes, timeout=timeout)
+    def get_json(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:
+        response = self._inner.get_json(url, max_bytes=max_bytes, timeout=timeout, allow_host=allow_host)
         stored = self._redact(response.url, response.body)
         self._recorder.add(
             RawResponse(
@@ -98,6 +105,74 @@ class RecordingHttp:
             )
         )
         return response
+
+    def get_page(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:
+        response = self._inner.get_page(url, max_bytes=max_bytes, timeout=timeout, allow_host=allow_host)
+        original = http_message(response, redact_cookies=False)
+        stored = http_message(response, redact_cookies=True)
+        self._recorder.add(
+            RawResponse(
+                kind="http",
+                locator=clean_text(response.url, limit=2048),
+                status=response.status,
+                media_type="message/http",
+                body=stored,
+                original_sha256=_sha256(original),
+                redacted=stored != original,
+                retrieved_at=datetime.now(UTC),
+            )
+        )
+        return response
+
+
+def http_message(response: HttpResponse, *, redact_cookies: bool) -> bytes:
+    """Status line, headers and body of a page, as received. Cookie values can be session secrets:
+    with `redact_cookies` they are replaced, the cookie names and attributes are kept."""
+    lines = [f"HTTP {response.status}", f"x-veltrix-url: {response.url}"]
+    for name, value in response.headers:
+        shown = value
+        if redact_cookies and name == "set-cookie":
+            cookie, _sep, attributes = value.partition(";")
+            shown = cookie.split("=", 1)[0].strip() + "=<redacted>" + (";" + attributes if attributes else "")
+        lines.append(f"{name}: {shown}")
+    return ("\r\n".join(lines) + "\r\n\r\n").encode("utf-8", "replace") + response.body
+
+
+def tls_locator(host: str) -> str:
+    """How a certificate is referred to; an observation names it in `extra["evidence_locator"]`."""
+    return clean_text(f"tls://{host}:443", limit=2048)
+
+
+class RecordingTls:
+    """TLS client given to a direct plugin: the server's certificate is kept as evidence (DER)."""
+
+    def __init__(self, inner: TlsProber, recorder: Recorder) -> None:
+        self._inner = inner
+        self._recorder = recorder
+
+    def probe(self, host: str) -> TlsInfo:
+        info = self._inner.probe(host)
+        if info.certificate:
+            self._recorder.add(
+                RawResponse(
+                    kind="tls",
+                    locator=tls_locator(info.host),
+                    status=None,
+                    media_type="application/pkix-cert",
+                    body=info.certificate,
+                    original_sha256=_sha256(info.certificate),
+                    redacted=False,
+                    retrieved_at=datetime.now(UTC),
+                )
+            )
+        return info
 
 
 def dns_text(name: str, rdtype: str, answer: DnsAnswer) -> bytes:

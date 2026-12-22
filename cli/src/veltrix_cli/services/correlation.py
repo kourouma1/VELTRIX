@@ -22,8 +22,8 @@ from sqlalchemy.orm import Session
 from veltrix_cli.domain.scope import Scope
 from veltrix_cli.domain.targets import Target, TargetType, normalize_domain
 from veltrix_cli.errors import ValidationError
-from veltrix_cli.services.investigations import get_row
-from veltrix_cli.storage.models import InvestigationRow, ObservationRow
+from veltrix_cli.services.investigations import get_row, scope_of
+from veltrix_cli.storage.models import ObservationRow
 
 INFERRED_CONFIDENCE = 0.3
 MAX_GROUP = 50  # a shared resource with more members says nothing useful about any pair of them
@@ -43,6 +43,9 @@ OBSERVED: dict[str, tuple[str, str]] = {
     "rdap.network_name": ("in_network", "network"),
     "rdap.registrar": ("registered_with", "registrar"),
     "ct.issuer": ("certified_by", "issuer"),
+    "tls.issuer": ("certified_by", "issuer"),
+    "tls.san": ("certificate_covers", "domain"),
+    "web.technology": ("uses_technology", "technology"),
 }
 
 # observed relation shared by several entities -> (inferred relation, reason)
@@ -61,6 +64,11 @@ INFERRED: dict[str, tuple[str, str]] = {
         "shares_mail_server",
         "Both use the same mail server. Mail providers serve many unrelated customers: "
         "this does not prove a common owner.",
+    ),
+    "certificate_covers": (
+        "shares_certificate_name",
+        "The certificates of both cover the same name. CDNs and hosting providers put many unrelated "
+        "customers on shared certificates: this does not prove a common owner.",
     ),
     "in_network": (
         "shares_network",
@@ -154,14 +162,9 @@ def _in_scope(scope: Scope, kind: str, value: str) -> bool | None:
     return scope.allows(Target(TargetType(kind), value))
 
 
-def _scope(row: InvestigationRow) -> Scope:
-    targets = tuple(Target(TargetType(t.type), t.value) for t in row.targets)
-    return Scope(owner=row.owner, purpose=row.purpose, expires_at=row.expires_at, targets=targets)
-
-
 def correlate(session: Session, ref: str) -> Graph:
     investigation = get_row(session, ref)
-    scope = _scope(investigation)
+    scope = scope_of(investigation)
     rows = list(session.scalars(select(ObservationRow).where(ObservationRow.investigation_id == investigation.id)))
 
     counts: dict[str, int] = defaultdict(int)

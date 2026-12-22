@@ -39,12 +39,13 @@ def list_cmd(
         state.output.data([i.as_dict() for i in items])
         return
     state.output.table(
-        [i.as_dict() | {"confidence": _confidence(i.confidence)} for i in items],
+        [i.as_dict() | {"confidence": _confidence(i.confidence), "method": _(i.method)} for i in items],
         [
             ("entity", _("Entity")),
             ("type", _("Type")),
             ("value", _("Value")),
             ("source", _("Source")),
+            ("method", _("Method")),
             ("confidence", _("Confidence")),
             ("last_seen_at", _("Last seen")),
         ],

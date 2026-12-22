@@ -16,8 +16,9 @@ from veltrix_cli.services import collection, investigations
 from veltrix_cli.services.collection import CollectionRefused, RunResult
 
 HELP = _(
-    "Collect passively on the targets of an investigation. Every target must be inside its authorized scope; "
-    "by default all concrete targets of the scope are used."
+    "Collect on the targets of an investigation. Every target must be inside its authorized scope; "
+    "by default all concrete targets of the scope are used. Plugins that contact the targets directly "
+    "run only if the scope authorizes it (investigation create --allow-direct)."
 )
 
 
@@ -53,11 +54,17 @@ def collect(
     except CollectionRefused as exc:
         collection.record_refusal(database, item.ref, exc.code)
         raise
-    state.output.info(
-        _("Passive collection for {ref}: {runs} run(s) on {targets} target(s)").format(
-            ref=item.ref, runs=len(pairs), targets=len({t for _p, t in pairs})
-        )
+    direct = any(p.method == "direct" for p, _t in pairs)
+    template = (
+        _("Collection for {ref} (passive + direct): {runs} run(s) on {targets} target(s)")
+        if direct
+        else _("Passive collection for {ref}: {runs} run(s) on {targets} target(s)")
     )
+    state.output.info(template.format(ref=item.ref, runs=len(pairs), targets=len({t for _p, t in pairs})))
+    if skipped := collection.skipped_direct(item, found):
+        state.output.detail(
+            _("Skipped, the scope authorizes passive collection only: {plugins}").format(plugins=", ".join(skipped))
+        )
 
     def progress(result: RunResult) -> None:
         mark = "✔" if result.status == "success" else "✘"

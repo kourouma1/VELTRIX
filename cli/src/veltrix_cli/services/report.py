@@ -40,9 +40,17 @@ class Report:
     format: ReportFormat
 
 
-def _limitations() -> list[str]:
+def _limitations(methods: tuple[str, ...]) -> list[str]:
+    reach = (
+        _(
+            "Passive and direct collection: public sources were queried, and the targets received ordinary "
+            "requests (one page, one TLS handshake), as a visitor's. Web and TLS facts describe one response."
+        )
+        if "direct" in methods
+        else _("Passive collection only: public sources were queried, nothing was sent to the targets.")
+    )
     return [
-        _("Passive collection only: public sources were queried, nothing was sent to the targets."),
+        reach,
         _("Each fact is true at its collection time; DNS, RDAP and certificate data change over time."),
         _("A source can be wrong, incomplete or out of date: verify an important fact with a second source."),
         _("Inferred relations are calculated from observed facts; they are leads to verify, not findings."),
@@ -94,7 +102,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
         "hypotheses": [h.as_dict() for h in hypotheses],
         "notes": [n.as_dict() for n in notes],
         "evidence": [e.as_dict() for e in proofs],
-        "limitations": _limitations(),
+        "limitations": _limitations(investigation.methods),
     }
 
 
@@ -170,8 +178,11 @@ def to_markdown(data: dict[str, Any]) -> str:
     for entity, facts in data["observations"].items():
         out += [f"### {md(entity)}", ""]
         out += _md_table(
-            [_("Type"), _("Value"), _("Source"), _("Confidence"), _("Last seen")],
-            [[f["type"], f["value"], f["source"], _confidence(f["confidence"]), f["last_seen_at"]] for f in facts],
+            [_("Type"), _("Value"), _("Source"), _("Method"), _("Confidence"), _("Last seen")],
+            [
+                [f["type"], f["value"], f["source"], _(f["method"]), _confidence(f["confidence"]), f["last_seen_at"]]
+                for f in facts
+            ],
         )
     out += [f"## {md(_('Entities'))}", ""]
     out += _md_table(

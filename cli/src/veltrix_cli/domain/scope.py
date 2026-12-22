@@ -1,7 +1,12 @@
 """Authorized scope of an investigation: who, why, which targets, until when, which methods.
 
-Only passive collection exists in this version; active methods are refused until an explicit,
-documented authorization mechanism is implemented.
+Two collection methods exist:
+
+- passive (always authorized): third-party public sources (DNS, RDAP, certificate logs); the
+  target's own servers are never contacted, except through the DNS.
+- direct (authorized only when the scope says so): ordinary requests to the target's public
+  services, as any visitor makes them: one HTTPS page request, one TLS handshake. No scanning,
+  no brute force, no exploitation: those active methods do not exist in VELTRIX.
 """
 
 import ipaddress
@@ -18,6 +23,10 @@ MAX_TARGETS = 200
 
 class Method(StrEnum):
     PASSIVE = "passive"
+    DIRECT = "direct"
+
+
+ALLOWED_METHODS = (frozenset({Method.PASSIVE}), frozenset({Method.PASSIVE, Method.DIRECT}))
 
 
 @dataclass(frozen=True)
@@ -42,6 +51,16 @@ class Scope:
 
     def expired(self, now: datetime | None = None) -> bool:
         return (now or datetime.now(UTC)) >= self.expires_at
+
+    def allows_method(self, method: str) -> bool:
+        return method in {m.value for m in self.methods}
+
+    def allows_host(self, host: str) -> bool:
+        """Whether a network host (name or address) is one of the scope's targets."""
+        try:
+            return self.allows(Target(TargetType.IP, ipaddress.ip_address(host).compressed))
+        except ValueError:
+            return self.allows(Target(TargetType.DOMAIN, host.lower().rstrip(".")))
 
     def allows(self, target: Target) -> bool:
         """Whether `target` is inside the scope. Wildcards (*.example.org) cover subdomains."""

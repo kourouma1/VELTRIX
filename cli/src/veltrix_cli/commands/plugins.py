@@ -39,11 +39,12 @@ def list_cmd(ctx: typer.Context) -> None:
         )
         return
     state.output.table(
-        [p.as_dict() for p in plugins],
+        [p.as_dict() | {"method": _(p.method)} for p in plugins],
         [
             ("name", _("Plugin")),
             ("version", _("Version")),
             ("module", _("Module")),
+            ("method", _("Method")),
             ("enabled", _("Enabled")),
             ("supported_targets", _("Targets")),
             ("description", _("Description")),

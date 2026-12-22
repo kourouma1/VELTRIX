@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from veltrix_cli.domain.targets import Target, TargetType
 
 if TYPE_CHECKING:
-    from veltrix_cli.net import HttpClient, Resolver
+    from veltrix_cli.net import HttpClient, Resolver, TlsProber
 
 
 class HealthStatus(StrEnum):
@@ -56,6 +56,7 @@ class PluginContext:
     user_agent: str
     http: "HttpClient | None" = None
     dns: "Resolver | None" = None
+    tls: "TlsProber | None" = None  # only given to direct plugins, for in-scope hosts
     cache_dir: Path | None = None  # private directory of this plugin only
 
     def require_http(self) -> "HttpClient":
@@ -68,6 +69,11 @@ class PluginContext:
             raise RuntimeError("this plugin needs the DNS client")
         return self.dns
 
+    def require_tls(self) -> "TlsProber":
+        if self.tls is None:
+            raise RuntimeError("this plugin needs the TLS client")
+        return self.tls
+
 
 class Plugin(ABC):
     name: ClassVar[str]
@@ -77,6 +83,9 @@ class Plugin(ABC):
     module: ClassVar[str]  # intelligence domain, see veltrix_cli.modules
     supported_targets: ClassVar[frozenset[TargetType]]
     required_configuration: ClassVar[tuple[str, ...]] = ()  # secret names the plugin needs
+    # passive: third-party sources only. direct: ordinary requests to the target itself, run only
+    # when the investigation's scope authorizes it. The CLI enforces it on every network call.
+    method: ClassVar[str] = "passive"
 
     @abstractmethod
     def validate(self, target: Target, context: PluginContext) -> None:

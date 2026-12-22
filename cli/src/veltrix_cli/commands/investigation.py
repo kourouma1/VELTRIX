@@ -6,7 +6,7 @@ import typer
 
 from veltrix_cli import context
 from veltrix_cli.commands._common import ask, handle_errors, interactive, require_ref
-from veltrix_cli.domain.scope import Scope, parse_expiry
+from veltrix_cli.domain.scope import Method, Scope, parse_expiry
 from veltrix_cli.domain.targets import parse_target
 from veltrix_cli.errors import ValidationError
 from veltrix_cli.i18n import _
@@ -29,7 +29,13 @@ def _show(ctx: typer.Context, item: Investigation) -> None:
     output.record(item.as_dict(), title=f"{item.ref} · {item.name}")
 
 
-@app.command("create", help=_("Create an investigation. Only passive collection is authorized in this version."))
+@app.command(
+    "create",
+    help=_(
+        "Create an investigation. Passive collection is always authorized; direct contact with the targets "
+        "only with --allow-direct."
+    ),
+)
 @handle_errors
 def create(
     ctx: typer.Context,
@@ -49,6 +55,16 @@ def create(
     expires: Annotated[
         str, typer.Option("--expires", "-e", help=_("End of the authorization: 30d, 12h, 2w or a date."))
     ] = "30d",
+    allow_direct: Annotated[
+        bool,
+        typer.Option(
+            "--allow-direct",
+            help=_(
+                "Also authorize direct contact: one ordinary HTTPS request and one TLS handshake per in-scope "
+                "target, as a visitor would. Never scanning or exploitation."
+            ),
+        ),
+    ] = False,
 ) -> None:
     state = context.get(ctx)
     name = ask(name, _("Name"))
@@ -68,12 +84,16 @@ def create(
         purpose=purpose,
         expires_at=parse_expiry(expires),
         targets=tuple(parse_target(t) for t in raw_targets),
+        methods=frozenset({Method.PASSIVE, Method.DIRECT} if allow_direct else {Method.PASSIVE}),
     )
     with state.database.session() as session:
         item = investigations.create(session, name=name, scope=scope)
-    state.output.success(
-        _("{ref} created (passive, until {date} UTC)").format(ref=item.ref, date=f"{item.expires_at:%Y-%m-%d %H:%M}")
+    template = (
+        _("{ref} created (passive + direct, until {date} UTC)")
+        if allow_direct
+        else _("{ref} created (passive, until {date} UTC)")
     )
+    state.output.success(template.format(ref=item.ref, date=f"{item.expires_at:%Y-%m-%d %H:%M}"))
     _show(ctx, item)
 
 

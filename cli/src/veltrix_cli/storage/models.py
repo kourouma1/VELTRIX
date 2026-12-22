@@ -176,7 +176,7 @@ class EvidenceRow(Base):
     investigation_id: Mapped[str] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False)
     run_id: Mapped[str | None] = mapped_column(ForeignKey("collection_runs.id", ondelete="SET NULL"), nullable=True)
     plugin: Mapped[str] = mapped_column(String(100), nullable=False)
-    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # http | dns
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # http | dns | tls
     locator: Mapped[str] = mapped_column(String(2048), nullable=False)  # URL, or "name TYPE" for DNS
     status: Mapped[int | None] = mapped_column(Integer, nullable=True)  # HTTP status
     media_type: Mapped[str | None] = mapped_column(String(100), nullable=True)

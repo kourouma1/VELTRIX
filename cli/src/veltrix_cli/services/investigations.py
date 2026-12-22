@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from veltrix_cli.domain.scope import Method, Scope
+from veltrix_cli.domain.scope import ALLOWED_METHODS, Method, Scope
 from veltrix_cli.domain.targets import Target, TargetType
 from veltrix_cli.errors import NotFoundError, ValidationError
 from veltrix_cli.services import audit
@@ -105,8 +105,8 @@ def create(session: Session, *, name: str, scope: Scope) -> Investigation:
         raise ValidationError("the name must be 3 to 200 characters long")
     if scope.expired():
         raise ValidationError("the expiry date is already past")
-    if scope.methods != frozenset({Method.PASSIVE}):
-        raise ValidationError("only passive collection is available")
+    if scope.methods not in ALLOWED_METHODS:
+        raise ValidationError("the scope must authorize passive collection, and may add direct contact")
     number = _next_number(session)
     row = InvestigationRow(
         number=number,
@@ -126,7 +126,10 @@ def create(session: Session, *, name: str, scope: Scope) -> Investigation:
     # The audit keeps the kinds and number of targets, not their values.
     kinds = sorted({t.type.value for t in scope.targets})
     audit.record(
-        session, "investigation.create", object_ref=row.ref, details={"targets": len(row.targets), "kinds": kinds}
+        session,
+        "investigation.create",
+        object_ref=row.ref,
+        details={"targets": len(row.targets), "kinds": kinds, "methods": row.methods},
     )
     return _to_model(row)
 
@@ -159,3 +162,10 @@ def delete(session: Session, ref: str) -> str:
     session.delete(row)
     audit.record(session, "investigation.delete", object_ref=deleted)
     return deleted
+
+
+def scope_of(row: InvestigationRow) -> Scope:
+    """The authorized scope stored with an investigation."""
+    targets = tuple(Target(TargetType(t.type), t.value) for t in row.targets)
+    methods = frozenset(Method(m) for m in row.methods if m in Method._value2member_map_) or frozenset({Method.PASSIVE})
+    return Scope(owner=row.owner, purpose=row.purpose, expires_at=row.expires_at, targets=targets, methods=methods)

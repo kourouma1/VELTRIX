@@ -29,7 +29,7 @@ def plugins(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(registry, "entry_points", lambda group: points)
 
 
-def test_collect_stores_and_deduplicates(run: Run, run_json, plugins: None) -> None:  # type: ignore[no-untyped-def]
+def test_collect_stores_and_deduplicates(run: Run, run_json, plugins: None, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
     assert run(*SCOPE).exit_code == 0
     code, report = run_json("collect", "1", "--plugin", "echo")
     assert code == 0
@@ -43,6 +43,7 @@ def test_collect_stores_and_deduplicates(run: Run, run_json, plugins: None) -> N
     assert all(i["kind"] == "observed_fact" and i["plugin"] == "echo" for i in items)
     values = {i["value"] for i in items}
     assert "red [bold]markup[/bold]" in values  # escape sequences removed, markup kept as text
+    monkeypatch.setenv("COLUMNS", "200")  # wide enough not to wrap the value
     table = run("observations", "list", "1")
     assert "[bold]" in table.stdout and "[/bold]" in table.stdout  # printed literally, not interpreted
 

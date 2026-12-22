@@ -24,7 +24,8 @@ from veltrix_cli.plugins.base import Observation, Plugin, PluginContext
 from veltrix_cli.plugins.registry import PluginInfo
 from veltrix_cli.sanitize import clean_text
 from veltrix_cli.services import audit, evidence, investigations
-from veltrix_cli.services.evidence import Recorder, RecordingDns, RecordingHttp
+from veltrix_cli.services.evidence import Recorder, RecordingDns, RecordingHttp, RecordingTls
+from veltrix_cli.services.guard import guarded
 from veltrix_cli.storage.database import Database
 from veltrix_cli.storage.models import CollectionRunRow, InvestigationRow, ObservationRow
 
@@ -139,13 +140,31 @@ def plan(
         enabled = [p for p in enabled if p.module in modules]
     if names:
         enabled = [p for p in enabled if p.name in names]
+    if "direct" not in item.methods:
+        named_direct = sorted(p.name for p in enabled if p.method == "direct" and p.name in names)
+        if named_direct:
+            raise CollectionRefused(
+                N_("{plugin} contacts the targets directly: the scope of {ref} authorizes passive collection only"),
+                "method",
+                hint=N_("Create the investigation with --allow-direct when direct contact is authorized."),
+                plugin=named_direct[0],
+                ref=item.ref,
+            )
+        enabled = [p for p in enabled if p.method != "direct"]
     pairs = [(p, t) for t in dict.fromkeys(chosen) for p in enabled if t.type.value in p.supported_targets]
     if not pairs:
         raise ValidationError("no enabled plugin supports these targets", hint="See `veltrix plugins list`.")
     return pairs
 
 
-def _checked(raw: object, plugin: str) -> Observation:
+def skipped_direct(item: investigations.Investigation, plugins: Sequence[PluginInfo]) -> list[str]:
+    """Enabled direct plugins left out because the scope authorizes passive collection only."""
+    if "direct" in item.methods:
+        return []
+    return sorted(p.name for p in plugins if p.enabled and p.plugin_class is not None and p.method == "direct")
+
+
+def _checked(raw: object, plugin: str, method: str = "passive") -> Observation:
     """Validate one plugin output item; raise ValueError when it cannot be trusted at all."""
     if not isinstance(raw, Observation):
         raise ValueError("not an Observation")
@@ -166,7 +185,7 @@ def _checked(raw: object, plugin: str) -> Observation:
         source=raw.source,
         source_url=url,
         collected_at=raw.collected_at,
-        method="passive",
+        method=method,  # what the plugin declared and the guards enforced, not what it claims
         confidence=confidence,
         confidence_reason=clean_text(raw.confidence_reason, limit=500) if raw.confidence_reason else None,
         valid_until=raw.valid_until if raw.valid_until is None or raw.valid_until.tzinfo else None,
@@ -197,7 +216,8 @@ def _store(
                 ObservationRow.value == obs.value,
             )
         )
-        evidence_id = links.get(obs.source_url) if obs.source_url else None
+        locator = obs.source_url or obs.extra.get("evidence_locator")
+        evidence_id = links.get(locator) if isinstance(locator, str) else None
         if existing is not None:
             existing.last_seen_at = obs.collected_at
             existing.valid_until = obs.valid_until
@@ -235,15 +255,19 @@ def _recording(context: PluginContext, recorder: Recorder, plugin: Plugin) -> Pl
         context,
         http=RecordingHttp(context.http, recorder, plugin.redact_evidence) if context.http else None,
         dns=RecordingDns(context.dns, recorder) if context.dns else None,
+        tls=RecordingTls(context.tls, recorder) if context.tls else None,
     )
 
 
 def _run_one(
-    info: PluginInfo, target: Target, context: PluginContext, recorder: Recorder | None
+    info: PluginInfo, target: Target, context: PluginContext, recorder: Recorder | None, scope: Scope
 ) -> tuple[list[Observation], str | None]:
     if info.plugin_class is None:  # filtered out by plan(); kept for safety
         return [], "plugin class not loaded"
+    if info.method == "direct" and not scope.allows_method("direct"):  # refused by plan(); kept for safety
+        return [], "direct contact is not authorized by the scope"
     plugin = info.plugin_class()
+    context = guarded(context, scope, info.method)
     if recorder is not None:
         context = _recording(context, recorder, plugin)
     try:
@@ -257,7 +281,7 @@ def _run_one(
     kept: list[Observation] = []
     for item in list(raw)[:MAX_OBSERVATIONS_PER_RUN]:
         try:
-            kept.append(_checked(item, info.name))
+            kept.append(_checked(item, info.name, info.method))
         except ValueError as exc:
             log.warning("observation from %s dropped: %s", info.name, exc)
     return kept, None
@@ -276,13 +300,13 @@ def run(
         row = session.scalar(select(InvestigationRow).where(InvestigationRow.number == investigations.parse_ref(ref)))
         if row is None:
             raise ValidationError("{ref} disappeared", ref=ref)
-        investigation_id, inv_ref = row.id, row.ref
+        investigation_id, inv_ref, scope = row.id, row.ref, investigations.scope_of(row)
     report = CollectionReport(inv_ref)
     for info, target in pairs:
         started = datetime.now(UTC)
         clock = time.monotonic()
         recorder = Recorder() if evidence_dir is not None else None
-        observations, error = _run_one(info, target, context_for(info), recorder)
+        observations, error = _run_one(info, target, context_for(info), recorder, scope)
         duration = int((time.monotonic() - clock) * 1000)
         run_row = CollectionRunRow(
             investigation_id=investigation_id,
@@ -314,6 +338,7 @@ def run(
                 "failed": report.failed,
                 "observations": sum(r.observations for r in report.runs),
                 "plugins": sorted({info.name for info, _ in pairs}),
+                "methods": sorted({info.method for info, _ in pairs}),
                 "kinds": sorted({t.type.value for _, t in pairs}),
             },
         )

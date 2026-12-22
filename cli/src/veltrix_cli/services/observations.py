@@ -19,6 +19,7 @@ class StoredObservation:
     source: str
     source_url: str | None
     plugin: str
+    method: str
     confidence: float | None
     confidence_reason: str | None
     verification: str
@@ -67,6 +68,7 @@ def list_observations(
             r.source,
             r.source_url,
             r.plugin,
+            r.method,
             r.confidence,
             r.confidence_reason,
             r.verification,

@@ -80,14 +80,15 @@ def test_plugin_commands(run: Run, run_json, fake_plugins: None) -> None:  # typ
     assert run_json("plugins", "info", "fake-dns")[1]["enabled"] is True
 
 
-def test_builtin_plugins_provide_three_modules(run_json) -> None:  # type: ignore[no-untyped-def]
+def test_builtin_plugins_provide_their_modules(run_json) -> None:  # type: ignore[no-untyped-def]
     code, data = run_json("modules", "list")
     assert code == 0 and len(data) == 12
     available = {m["name"]: m["plugins"] for m in data if m["status"] == "available"}
     assert available == {
-        "domain": ["ct-subdomains", "dns-records", "rdap-domain"],
+        "domain": ["ct-subdomains", "dns-records", "rdap-domain", "tls-cert"],
         "email": ["email-auth"],
         "ip": ["rdap-ip", "reverse-dns"],
+        "technology": ["web-tech"],
         "relationship": ["veltrix relations"],
         "reporting": ["veltrix report"],
     }

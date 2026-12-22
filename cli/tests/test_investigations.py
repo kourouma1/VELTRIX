@@ -38,7 +38,7 @@ def test_lifecycle_and_audit(run: Run, run_json, isolated: Path) -> None:  # typ
         "investigation.create",
     ]
     # The audit keeps the count and kinds of targets, never their values.
-    assert events[-1]["details"] == {"targets": 2, "kinds": ["cidr", "domain"]}
+    assert events[-1]["details"] == {"targets": 2, "kinds": ["cidr", "domain"], "methods": ["passive"]}
     assert "example.org" not in str(events)
     assert len(run_json("audit", "list", "--ref", "inv-0001")[1]) == 2
     assert len(run_json("audit", "list", "--action", "investigation.delete")[1]) == 1

@@ -20,6 +20,7 @@ class PluginInfo:
     supported_targets: tuple[str, ...]
     required_configuration: tuple[str, ...]
     enabled: bool
+    method: str
     entry_point: str
     plugin_class: type[Plugin] | None = field(default=None, compare=False, repr=False)
 
@@ -29,6 +30,7 @@ class PluginInfo:
             "version": self.version,
             "module": self.module,
             "enabled": self.enabled,
+            "method": self.method,
             "supported_targets": list(self.supported_targets),
             "required_configuration": list(self.required_configuration),
             "description": self.description,
@@ -49,6 +51,8 @@ def _check(cls: object) -> type[Plugin]:
     for attribute in ("name", "version", "description", "author", "module", "supported_targets"):
         if not getattr(cls, attribute, None):
             raise TypeError(f"missing attribute '{attribute}'")
+    if cls.method not in ("passive", "direct"):
+        raise TypeError(f"unknown collection method '{cls.method}'")
     return cls
 
 
@@ -73,6 +77,7 @@ def discover(disabled: list[str], points: list[EntryPoint] | None = None) -> tup
                 supported_targets=tuple(sorted(t.value for t in cls.supported_targets)),
                 required_configuration=tuple(cls.required_configuration),
                 enabled=cls.name not in disabled,
+                method=cls.method,
                 entry_point=point.value,
                 plugin_class=cls,
             )

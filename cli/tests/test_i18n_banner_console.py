@@ -112,7 +112,7 @@ def _cli(*args: str, **env: str) -> subprocess.CompletedProcess[str]:
 def test_french_help_end_to_end() -> None:
     result = _cli("--lang", "fr", "--help")
     assert result.returncode == 0
-    for text in ("Utilisation : veltrix", "Commandes", "Collecter passivement", "Afficher cette aide et quitter"):
+    for text in ("Utilisation : veltrix", "Commandes", "Collecter sur les cibles", "Afficher cette aide et quitter"):
         assert text in result.stdout
     english = _cli("--help")
     assert "Usage: veltrix" in english.stdout and "Commands" in english.stdout

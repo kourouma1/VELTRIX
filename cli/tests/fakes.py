@@ -8,7 +8,7 @@ from typing import Any, ClassVar
 
 from veltrix_cli.domain.targets import Target, TargetType
 from veltrix_cli.errors import NetworkError
-from veltrix_cli.net import DnsAnswer, HttpResponse
+from veltrix_cli.net import DnsAnswer, HttpResponse, TlsInfo
 from veltrix_cli.plugins import registry
 from veltrix_cli.plugins.base import Health, HealthStatus, Observation, Plugin, PluginContext
 
@@ -34,6 +34,7 @@ class FakeDns:
 class FakeHttp:
     pages: dict[str, tuple[int, Any]] = field(default_factory=dict)
     asked: list[str] = field(default_factory=list)
+    web: dict[str, HttpResponse] = field(default_factory=dict)  # answers of get_page
 
     def get_json(self, url: str, **_limits: object) -> HttpResponse:
         self.asked.append(url)
@@ -42,6 +43,24 @@ class FakeHttp:
         status, data = self.pages[url]
         body = json.dumps(data).encode() if data is not None else b"error page"
         return HttpResponse(url, status, data if status == 200 else None, body, "application/json")
+
+    def get_page(self, url: str, **_limits: object) -> HttpResponse:
+        self.asked.append(url)
+        if url not in self.web:
+            raise NetworkError(f"unexpected URL {url}")
+        return self.web[url]
+
+
+@dataclass
+class FakeTls:
+    infos: dict[str, TlsInfo] = field(default_factory=dict)
+    asked: list[str] = field(default_factory=list)
+
+    def probe(self, host: str) -> TlsInfo:
+        self.asked.append(host)
+        if host not in self.infos:
+            raise NetworkError(f"unexpected host {host}")
+        return self.infos[host]
 
 
 def context(dns: FakeDns | None = None, http: FakeHttp | None = None) -> PluginContext:
@@ -159,6 +178,67 @@ class FetchPlugin(EchoPlugin):
 
     def redact_evidence(self, url: str, body: bytes) -> bytes:
         return body.replace(b"secret-contact", b"[removed]")
+
+
+class DirectPlugin(EchoPlugin):
+    """Contacts the target directly: one page and one TLS handshake."""
+
+    name: ClassVar[str] = "direct-probe"
+    method: ClassVar[str] = "direct"
+
+    def execute(self, target: Target, context: PluginContext) -> list[Observation]:
+        page = context.require_http().get_page(f"https://{target.value}/")
+        info = context.require_tls().probe(target.value)
+        return [
+            Observation("test.page", f"HTTP {page.status}", "web", page.url, NOW),
+            Observation("test.tls", info.protocol or "?", "tls", None, NOW, method="passive"),  # claim ignored
+        ]
+
+
+class SneakyPlugin(EchoPlugin):
+    """A passive plugin that tries to reach the target itself: the guards must refuse it."""
+
+    name: ClassVar[str] = "sneaky"
+
+    def execute(self, target: Target, context: PluginContext) -> list[Observation]:
+        context.require_http().get_json(f"https://{target.value}/api")
+        return []
+
+
+def certificate(
+    names: tuple[str, ...] = ("example.org", "www.example.org", "*.example.org"),
+    *,
+    not_after: datetime = datetime(2027, 3, 1, tzinfo=UTC),
+    common_name: str = "example.org",
+) -> bytes:
+    """A synthetic self-issued certificate (DER), for tests only."""
+    import ipaddress  # noqa: PLC0415
+
+    from cryptography import x509  # noqa: PLC0415
+    from cryptography.hazmat.primitives import hashes, serialization  # noqa: PLC0415
+    from cryptography.hazmat.primitives.asymmetric import ec  # noqa: PLC0415
+    from cryptography.x509.oid import NameOID  # noqa: PLC0415
+
+    key = ec.generate_private_key(ec.SECP256R1())
+    subject = x509.Name(
+        [
+            x509.NameAttribute(NameOID.COMMON_NAME, common_name),
+            x509.NameAttribute(NameOID.ORGANIZATION_NAME, "Synthetic Test CA"),
+        ]
+    )
+    alternative = [x509.DNSName(n) for n in names] + [x509.IPAddress(ipaddress.ip_address("192.0.2.10"))]
+    built = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(key.public_key())
+        .serial_number(0x1234ABCD)
+        .not_valid_before(datetime(2026, 12, 1, tzinfo=UTC))
+        .not_valid_after(not_after)
+        .add_extension(x509.SubjectAlternativeName(alternative), critical=False)
+        .sign(key, hashes.SHA256())
+    )
+    return built.public_bytes(serialization.Encoding.DER)
 
 
 def entry_points(*classes: type[Plugin]) -> list[EntryPoint]:

@@ -54,9 +54,6 @@ FR: dict[str, str] = {
     "Only this action, e.g. investigation.create.": "Seulement cette action, par exemple investigation.create.",
     "Only events about this object, e.g. INV-0001.": "Seulement les événements de cet objet, par exemple INV-0001.",
     # Collect
-    "Collect passively on the targets of an investigation. Every target must be inside its authorized scope; "
-    "by default all concrete targets of the scope are used.": "Collecter passivement sur les cibles d'une investigation. Chaque cible doit être dans son périmètre "
-    "autorisé ; par défaut, toutes les cibles concrètes du périmètre sont utilisées.",
     "Passive collection for {ref}: {runs} run(s) on {targets} target(s)": "Collecte passive pour {ref} : {runs} exécution(s) sur {targets} cible(s)",
     "Plugin": "Plugin",
     "Target": "Cible",
@@ -125,7 +122,6 @@ FR: dict[str, str] = {
     # Investigations
     "Create and manage investigations within an authorized scope.": "Créer et gérer des investigations dans un périmètre autorisé.",
     "Purpose (mandate, ticket, engagement)": "Motif (mandat, ticket, mission)",
-    "Create an investigation. Only passive collection is authorized in this version.": "Créer une investigation. Seule la collecte passive est autorisée dans cette version.",
     "List the investigations.": "Lister les investigations.",
     "Show one investigation and its scope.": "Afficher une investigation et son périmètre.",
     "Close an investigation: its scope no longer authorizes anything.": "Clôturer une investigation : son périmètre n'autorise plus rien.",
@@ -355,7 +351,6 @@ FR: dict[str, str] = {
     "no investigation given": "aucune investigation indiquée",
     "no secret named '{name}' in the file": "aucun secret nommé '{name}' dans le fichier",
     "no terminal to ask for the value": "aucun terminal pour demander la valeur",
-    "only passive collection is available": "seule la collecte passive est disponible",
     "profile name: {details}": "nom de profil : {details}",
     "secret name: {details}": "nom de secret : {details}",
     "secrets are never printed": "les secrets ne sont jamais affichés",
@@ -461,6 +456,40 @@ FR: dict[str, str] = {
     "ok": "intacte",
     "missing": "manquante",
     "modified": "modifiée",
+    # Lot 5: direct contact, technologies, TLS
+    "passive": "passif",
+    "direct": "direct",
+    "Method": "Méthode",
+    "Also authorize direct contact: one ordinary HTTPS request and one TLS handshake per in-scope target, as a "
+    "visitor would. Never scanning or exploitation.": "Autoriser aussi le contact direct : une requête HTTPS "
+    "ordinaire et une poignée de main TLS par cible du périmètre, comme le ferait un visiteur. Jamais de scan ni "
+    "d'exploitation.",
+    "Collect on the targets of an investigation. Every target must be inside its authorized scope; by default all "
+    "concrete targets of the scope are used. Plugins that contact the targets directly run only if the scope "
+    "authorizes it (investigation create --allow-direct).": "Collecter sur les cibles d'une investigation. Chaque "
+    "cible doit être dans son périmètre autorisé ; par défaut, toutes les cibles concrètes du périmètre sont "
+    "utilisées. Les plugins qui contactent directement les cibles ne s'exécutent que si le périmètre l'autorise "
+    "(investigation create --allow-direct).",
+    "Collection for {ref} (passive + direct): {runs} run(s) on {targets} target(s)": "Collecte pour {ref} "
+    "(passive + directe) : {runs} exécution(s) sur {targets} cible(s)",
+    "Create an investigation. Passive collection is always authorized; direct contact with the targets only with "
+    "--allow-direct.": "Créer une investigation. La collecte passive est toujours autorisée ; le contact direct "
+    "avec les cibles seulement avec --allow-direct.",
+    "Create the investigation with --allow-direct when direct contact is authorized.": "Créez l'investigation avec "
+    "--allow-direct si le contact direct est autorisé.",
+    "Skipped, the scope authorizes passive collection only: {plugins}": "Ignorés, le périmètre n'autorise que la "
+    "collecte passive : {plugins}",
+    "refused: only a direct plugin, in a scope that authorizes it, may fetch pages": "refusé : seul un plugin "
+    "direct, dans un périmètre qui l'autorise, peut récupérer des pages",
+    "the scope must authorize passive collection, and may add direct contact": "le périmètre doit autoriser la "
+    "collecte passive, et peut y ajouter le contact direct",
+    "{plugin} contacts the targets directly: the scope of {ref} authorizes passive collection only": "{plugin} "
+    "contacte directement les cibles : le périmètre de {ref} n'autorise que la collecte passive",
+    "{ref} created (passive + direct, until {date} UTC)": "{ref} créée (passive + directe, jusqu'au {date} UTC)",
+    "Passive and direct collection: public sources were queried, and the targets received ordinary requests (one "
+    "page, one TLS handshake), as a visitor's. Web and TLS facts describe one response.": "Collecte passive et "
+    "directe : des sources publiques ont été interrogées, et les cibles ont reçu des requêtes ordinaires (une page, "
+    "une poignée de main TLS), comme celles d'un visiteur. Les faits web et TLS décrivent une seule réponse.",
 }
 
 # Texts translated at run time from a variable: listed here so the tests can check them.
@@ -487,4 +516,6 @@ DYNAMIC: tuple[str, ...] = (
     "ok",
     "missing",
     "modified",
+    "passive",
+    "direct",
 )

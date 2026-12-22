@@ -1,6 +1,6 @@
 [project]
 name = "veltrix-osint-cli"
-version = "0.4.0"
+version = "0.5.0"
 description = "VELTRIX OSINT command-line interface: passive, authorized open-source intelligence."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -18,6 +18,7 @@ dependencies = [
   "dnspython>=2.7,<3",
   "httpx>=0.28,<1",
   "Jinja2>=3.1.4,<4",
+  "cryptography>=44,<50",
 ]
 
 [project.scripts]
@@ -27,6 +28,8 @@ veltrix = "veltrix_cli.launcher:main"
 dns-records = "veltrix_cli.plugins.builtin.dns_records:DnsRecordsPlugin"
 rdap-domain = "veltrix_cli.plugins.builtin.rdap:RdapDomainPlugin"
 ct-subdomains = "veltrix_cli.plugins.builtin.ct:CtSubdomainsPlugin"
+tls-cert = "veltrix_cli.plugins.builtin.tls_cert:TlsCertPlugin"
+web-tech = "veltrix_cli.plugins.builtin.web_tech:WebTechPlugin"
 reverse-dns = "veltrix_cli.plugins.builtin.reverse_dns:ReverseDnsPlugin"
 rdap-ip = "veltrix_cli.plugins.builtin.rdap:RdapIpPlugin"
 email-auth = "veltrix_cli.plugins.builtin.email_auth:EmailAuthPlugin"

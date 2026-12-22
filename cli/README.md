@@ -4,13 +4,15 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.4.0.** This version provides:
+**Status: version 0.5.0.** This version provides:
 
 - the configuration, profiles and secrets;
 - investigations and their authorized scope;
 - the local audit trail;
 - **passive collection** with six built-in plugins (DNS, RDAP domain, Certificate Transparency
   subdomains, reverse DNS, RDAP IP, email DNS configuration);
+- **direct collection**, only when the scope authorizes it, with two plugins: web technologies
+  and protective headers of a site, and its TLS certificate;
 - the stored observations;
 - **entities and relations** computed from the observations, observed and inferred kept apart;
 - **evidence**: every raw response received from a source, kept with its SHA-256 hash and
@@ -172,7 +174,15 @@ Each investigation records its authorized scope:
 - an **expiry date**, at most one year ahead;
 - the **methods**.
 
-Only `passive` exists as a method.
+Two methods exist:
+
+| Method | What it does | Authorized |
+|---|---|---|
+| `passive` | Queries third-party public sources (DNS, RDAP, Certificate Transparency). The targets' own servers are never contacted, except through the DNS. | always |
+| `direct` | Ordinary requests to the targets, as any visitor makes them: one HTTPS request for the home page, one TLS handshake on port 443. | only with `--allow-direct` |
+
+There is no scanning, brute force or exploitation method in VELTRIX. The methods are stored with
+the scope, shown by `investigation show`, written to the audit trail and printed in reports.
 
 ```sh
 veltrix investigation create \
@@ -180,6 +190,10 @@ veltrix investigation create \
   --purpose "Engagement ENG-2026-014, written authorization" \
   --target domain:example.org --target '*.example.net' --target 203.0.113.0/24 \
   --expires 30d
+
+veltrix investigation create --name "Web audit" \
+  --purpose "Engagement ENG-2026-015, written authorization" \
+  --target example.org --expires 7d --allow-direct
 ```
 
 - **Target types.** `domain` (a wildcard like `*.example.org` covers subdomains), `ip`, `cidr`,
@@ -201,6 +215,7 @@ veltrix collect INV-0001                         # every concrete target of the 
 veltrix collect INV-0001 -t www.example.net      # one target, covered by *.example.net
 veltrix collect INV-0001 -m email                # only the plugins of one module
 veltrix -v collect INV-0001 -p dns-records       # one plugin, with progress
+veltrix collect INV-0002 -m technology           # direct: needs a scope created with --allow-direct
 ```
 
 1. **The investigation must be active.**
@@ -211,30 +226,40 @@ veltrix -v collect INV-0001 -p dns-records       # one plugin, with progress
      name or address inside them with `--target`.
    - Every refusal is written to the audit trail with a reason code (`outside_scope`,
      `not_collectable`, `inactive`), never with the refused value.
-3. **Each enabled plugin that supports the target type runs once per target.**
+3. **The scope's methods decide which plugins may run.**
+   - In a passive scope, direct plugins are skipped (the command says which). Naming one with
+     `--plugin` is refused, and the refusal is audited with the reason `method`.
+   - The method is enforced on every network call, whatever the plugin's code does: a passive
+     plugin may not reach any host of the scope, it has no page fetching and no TLS client; a
+     direct plugin may reach hosts of the scope only. A redirect to another host is not
+     followed: it is returned as it is, and `web-tech` records it.
+   - Each observation stores the method of its plugin, not the one the plugin claims.
+4. **Each enabled plugin that supports the target type runs once per target.**
    - A failing plugin does not stop the others. The failure is stored on its run, visible in
      `runs list`.
    - The command then exits with code **8**.
-4. **Plugin output is treated as untrusted** and checked before it is stored:
+5. **Plugin output is treated as untrusted** and checked before it is stored:
    - the type and source name must be valid;
    - terminal escape sequences and control characters are removed;
    - values are cut to 4,000 characters, at most 500 observations are kept per run;
    - a source URL is kept only if it uses `https`, and a confidence only if it lies between 0
      and 1.
-5. **An observation seen again is not duplicated.** Its `last_seen_at` and `valid_until` move.
-6. **One audit event per collection** records the number of runs, failures and observations,
-   the plugins and the target kinds, without the target values.
+6. **An observation seen again is not duplicated.** Its `last_seen_at` and `valid_until` move.
+7. **One audit event per collection** records the number of runs, failures and observations,
+   the plugins, the methods and the target kinds, without the target values.
 
 ### Built-in plugins
 
-| Plugin | Module | Targets | What it records |
-|---|---|---|---|
-| `dns-records` | domain | domain | A, AAAA, CNAME, MX, NS, TXT, CAA, SOA records, or `dns.nxdomain` |
-| `rdap-domain` | domain | domain | Registrar, creation, expiry, update, statuses, name servers, DNSSEC |
-| `ct-subdomains` | domain | domain | Names under the domain and certificate issuers seen in Certificate Transparency logs |
-| `reverse-dns` | ip | ip | PTR name |
-| `rdap-ip` | ip | ip | Network name, handle, type, range, country, dates, statuses |
-| `email-auth` | email | email, domain | MX, SPF and DMARC of the domain; `absent` when there is none |
+| Plugin | Module | Method | Targets | What it records |
+|---|---|---|---|---|
+| `dns-records` | domain | passive | domain | A, AAAA, CNAME, MX, NS, TXT, CAA, SOA records, or `dns.nxdomain` |
+| `rdap-domain` | domain | passive | domain | Registrar, creation, expiry, update, statuses, name servers, DNSSEC |
+| `ct-subdomains` | domain | passive | domain | Names under the domain and certificate issuers seen in Certificate Transparency logs |
+| `reverse-dns` | ip | passive | ip | PTR name |
+| `rdap-ip` | ip | passive | ip | Network name, handle, type, range, country, dates, statuses |
+| `email-auth` | email | passive | email, domain | MX, SPF and DMARC of the domain; `absent` when there is none |
+| `tls-cert` | domain | direct | domain | Certificate on port 443: SHA-256 fingerprint, subject, issuer, validity, key, signature, names (`tls.san`), protocol and cipher, trust (`tls.trust`) |
+| `web-tech` | technology | direct | domain | Status and title of the home page, technologies (`web.technology`), protective headers present or absent (`web.security_header`), cookie names and attributes (`web.cookie`), a redirect it did not follow (`web.redirect`) |
 
 - **DNS** goes through the system resolver configuration. No mail server is contacted: there
   is no SMTP probing.
@@ -252,6 +277,20 @@ veltrix -v collect INV-0001 -p dns-records       # one plugin, with progress
   network. The registrar, an organization, is kept.
 - **Analyst data.** The address of your DNS resolver is not stored in the observations either:
   it describes the analyst, not the target.
+- **Web technologies** are suggested by signals: a header (`server: nginx/1.25.3`, confidence
+  "medium": servers can hide or fake it), the page's generator tag ("medium"), a cookie name or a
+  pattern in the page source ("low"). Each detection keeps its signal and its reason. One
+  observation per technology: the most reliable signal wins. Only the first 500 KB of the page
+  are read; nothing in it is executed.
+- **Protective headers.** HSTS, CSP, X-Frame-Options, X-Content-Type-Options, Referrer-Policy,
+  Permissions-Policy and Cross-Origin-Opener-Policy are recorded as present (with their value) or
+  absent. This describes one response, not the whole site.
+- **Cookies.** Their names and attributes (Secure, HttpOnly, SameSite) are kept; their values are
+  never kept, since they can be session secrets. In the stored evidence they are replaced by
+  `<redacted>`, and the hash of the original response is kept.
+- **TLS.** The handshake requires TLS 1.2 at least and sends nothing after it. Trust is decided by
+  this computer's certificate store ("medium": another store may decide differently). An
+  untrusted certificate is still read, without trusting it, to record why it was rejected.
 
 None of these plugins needs an API key.
 
@@ -267,7 +306,7 @@ Each observation is an **observed fact**. It is never an inference, and in JSON 
 | `value` | the observed value |
 | `source`, `source_url` | where it was read; `source_url` is the RDAP URL |
 | plugin | the plugin that produced it |
-| method | always `passive` |
+| method | `passive` or `direct`, from the plugin's declaration enforced by the CLI |
 | `confidence`, `confidence_reason` | a coarse level with its reason |
 | verification | `unverified` |
 | `first_seen_at`, `last_seen_at` | when it was first and last seen |
@@ -327,7 +366,7 @@ veltrix evidence export EV-000013 -f rdap.json # content, after checking its has
 veltrix evidence verify INV-0001               # exit code 7 if a file is missing or modified
 ```
 
-During `collect`, the HTTP and DNS clients given to each plugin are wrapped by recorders. Every
+During `collect`, the HTTP, DNS and TLS clients given to each plugin are wrapped by recorders. Every
 response the plugin receives is kept as **evidence**, failed ones included (a crt.sh 404 page is
 evidence that the source failed):
 
@@ -337,6 +376,12 @@ evidence that the source failed):
   status, media type, size, retrieval time.
 - **DNS answers** are kept in a readable text form: query, result (`answer`, `nodata`,
   `nxdomain`), TTL and records. The resolver used is not written down.
+- **Pages** fetched by a direct plugin are kept as `message/http`: status, final URL, headers and
+  body. Cookie values are replaced by `<redacted>` (names and attributes stay), so the evidence
+  is marked `redacted` when the page set cookies.
+- **TLS certificates** are kept in DER (`application/pkix-cert`), with the locator
+  `tls://host:443`. The SHA-256 of the evidence is the certificate's own fingerprint, the value
+  of the `tls.certificate` observation.
 - **Links.** An observation read from an HTTP document is linked to that response (same URL).
   Otherwise, the evidence of an observation is the set of responses of the run that produced it.
 - **Redaction.** A plugin may remove data it must not keep before storage. The RDAP plugins
@@ -416,6 +461,12 @@ Plugins never open connections themselves. They receive guarded clients.
 - the User-Agent is `network.user_agent`.
 
 **DNS:** the system resolver, with the same timeout.
+
+**TLS** (direct plugins only): the host is resolved once, every address must be public, and the
+connection goes to that very address on port 443. One handshake, TLS 1.2 or later, then it closes.
+
+**Methods:** on top of these rules, each plugin's clients are bound to its method and to the scope
+(see [Collection](#collection)).
 
 > **Limitations:**
 >
@@ -507,6 +558,7 @@ my-plugin = "my_package.plugin:MyPlugin"
 | `module` | one of the 12 domains |
 | `supported_targets` | target types it accepts |
 | `required_configuration` | secret names it needs |
+| `method` | `passive` (default) or `direct`; a direct plugin runs only in a scope created with `--allow-direct` |
 
 **Methods:**
 
@@ -521,8 +573,8 @@ my-plugin = "my_package.plugin:MyPlugin"
 
 - its secrets, and only those it declared;
 - the timeout and the User-Agent;
-- the guarded `http` and `dns` clients (during `collect`, wrapped so that their responses are
-  kept as evidence);
+- the guarded `http` and `dns` clients, and `tls` for a direct plugin (during `collect`, bound to
+  the plugin's method and the scope, and wrapped so that their responses are kept as evidence);
 - a private `cache_dir`.
 
 A plugin that fails to import, or does not respect the contract, is reported by `plugins list`
@@ -581,7 +633,10 @@ placeholders.
 ## Limitations of this version
 
 - **Collection coverage.** Only domains, IPs and email addresses. There are no modules yet for
-  people, social networks, images, documents, threats, technologies or geography.
+  people, social networks, images, documents, threats or geography.
+- **Direct plugins** look at the home page of a domain only (no URL targets yet) and at one
+  certificate. Technology detection relies on a small built-in set of signatures: many
+  technologies are not recognized, and a detection is a clue, not a proof.
 - **Not implemented yet:**
   - signed or timestamped evidence: the hashes prove a file was not modified after storage,
     not when it was received;

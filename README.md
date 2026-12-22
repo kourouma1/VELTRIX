@@ -17,17 +17,19 @@
 ---
 
 > [!WARNING]
-> **Usage autorisé uniquement.** VELTRIX OSINT sert à collecter des informations **publiques**, de façon **passive**,
-> dans le cadre d'une mission autorisée : un périmètre écrit, un responsable, une date d'expiration.
+> **Usage autorisé uniquement.** VELTRIX OSINT sert à collecter des informations **publiques**, de façon **passive**
+> par défaut, dans le cadre d'une mission autorisée : un périmètre écrit, un responsable, une date d'expiration.
+> Le contact direct avec les cibles (une page, une poignée de main TLS) n'a lieu que si le périmètre l'autorise.
 > Il ne doit pas servir à l'intrusion, à la surveillance clandestine, au harcèlement ni à collecter des données
 > personnelles sans base légale. Vous restez responsable du respect des lois applicables (RGPD notamment).
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.4.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
-> sous-domaines vus dans les journaux de certificats), conserve chaque réponse brute comme **preuve** avec son
-> empreinte SHA-256, relie les entités entre elles, garde les **notes et hypothèses** de l'analyste à part des
-> faits et produit des **rapports** JSON, Markdown et HTML.
+> La version 0.5.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
+> sous-domaines vus dans les journaux de certificats). Si le périmètre l'autorise, elle identifie aussi les
+> **technologies web** et lit le **certificat TLS** d'un site par une requête ordinaire. Elle conserve chaque réponse
+> brute comme **preuve** avec son empreinte SHA-256, relie les entités entre elles, garde les **notes et hypothèses**
+> de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML.
 
 ## Sommaire
 
@@ -67,17 +69,18 @@ menaces, technologies, géographie, relations et rapports.
 | Composant | État |
 |---|---|
 | **Socle** | 🟢 Configuration et profils, secrets, sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
-| **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthode passive), liste, clôture, suppression. |
+| **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthodes), liste, clôture, suppression. Méthode passive toujours autorisée, contact direct seulement avec `--allow-direct`. |
 | **Collecte passive** | 🟢 Six plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC). |
+| **Contact direct** | 🟢 Deux plugins, exécutés seulement si le périmètre l'autorise : `web-tech` (technologies web, en-têtes de sécurité présents ou absents, attributs des cookies, à partir d'une requête HTTPS sur la page d'accueil) et `tls-cert` (certificat du port 443 : noms, émetteur, validité, clé, confiance). Les valeurs des cookies ne sont jamais conservées. |
 | **Observations** | 🟢 Faits observés avec source, date, validité et niveau de confiance justifié ; historique des exécutions. |
 | **Entités et relations** | 🟢 Calculées à partir des observations : relations **observées** (avec leurs preuves) et relations **inférées** (confiance faible, raison explicite, à vérifier), export Graphviz. |
-| **Preuves** | 🟢 Chaque réponse brute (HTTP, DNS) conservée avec son empreinte SHA-256, liée à l'exécution et aux observations ; contacts RDAP retirés avant stockage (empreinte de l'original gardée) ; `evidence verify` détecte un fichier manquant ou modifié. |
+| **Preuves** | 🟢 Chaque réponse brute (HTTP, DNS, certificat TLS) conservée avec son empreinte SHA-256, liée à l'exécution et aux observations ; contacts RDAP retirés avant stockage (empreinte de l'original gardée) ; `evidence verify` détecte un fichier manquant ou modifié. |
 | **Notes et hypothèses** | 🟢 Notes et hypothèses de l'analyste (ouverte, étayée, réfutée, avec raison) ; une hypothèse étayée reste une hypothèse, jamais un fait. |
 | **Rapports** | 🟢 JSON, Markdown et HTML autonome, générés uniquement à partir des données stockées ; fichiers privés, jamais écrasés sans `--force`. |
 | **Journal d'audit** | 🟢 Investigations, collectes, collectes refusées, rapports, exports et vérifications de preuves, notes et hypothèses, sans jamais enregistrer la valeur des cibles ni le texte des notes. |
 | **Console et bannière** | 🟢 Console interactive façon msfconsole (`use INV-0001`, `collect`…), bannière ASCII aléatoire. |
 | **Langues** | 🟢 Aide, messages et erreurs en anglais et en français (`--lang fr`), y compris les erreurs de Typer. En JSON, les erreurs restent en anglais pour les scripts. |
-| **Autres modules** | ⚪ Personnes, réseaux sociaux, images, documents, menaces, technologies, géographie : pas encore implémentés. |
+| **Autres modules** | ⚪ Personnes, réseaux sociaux, images, documents, menaces, géographie : pas encore implémentés. |
 | **Mode connecté (API)** | ⚪ Pas commencé : la CLI fonctionne en local uniquement. |
 
 Légende : 🟢 opérationnel · 🟡 partiel ou en préversion · ⚪ pas commencé.
@@ -89,8 +92,8 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.4.0 · VELTRIX OSINT                                 ]
-+ -- --=[ 6 plugins · 5/12 modules disponibles                           ]
+       =[ veltrix v0.5.0 · VELTRIX OSINT                                 ]
++ -- --=[ 8 plugins · 6/12 modules disponibles                           ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
 
@@ -112,6 +115,10 @@ veltrix investigation create \
   --target example.org --target '*.example.net' --target 203.0.113.0/24 --expires 30d
 veltrix collect INV-0001                      # toutes les cibles concrètes du périmètre
 veltrix collect INV-0001 -t www.example.net   # couverte par *.example.net
+veltrix investigation create --name "Audit web" --purpose "Mission ENG-2026-015, autorisation écrite" \
+  --target example.org --expires 7d --allow-direct   # autorise une page et une poignée de main TLS
+veltrix collect INV-0002 -m technology        # technologies web, en-têtes de sécurité, cookies
+veltrix observations list INV-0002 --type tls.
 veltrix --json observations list INV-0001 | jq
 veltrix runs list INV-0001                    # exécutions, échecs compris
 veltrix entities list INV-0001                # cibles et entités liées
@@ -128,7 +135,7 @@ Les données sortent sur stdout (tableau ou JSON) et les messages sur stderr.
 | Commande | Rôle |
 |---|---|
 | `veltrix` | Console interactive (dans un terminal) |
-| `veltrix collect` | Collecte passive dans le périmètre autorisé |
+| `veltrix collect` | Collecte dans le périmètre autorisé : passive, et directe si le périmètre l'autorise |
 | `veltrix observations list` | Faits observés, avec leur source |
 | `veltrix runs list` | Historique des exécutions de collecte |
 | `veltrix entities list` / `veltrix relations list` | Entités, relations observées et inférées, export Graphviz (`--dot`) |
@@ -182,8 +189,12 @@ uv run ruff check . && uv run mypy src tests && uv run bandit -c pyproject.toml 
 
 ## Principes de sécurité
 
-- **Passif par défaut.** Les méthodes actives sont refusées tant qu'un mécanisme d'autorisation explicite et
-  documenté n'existe pas.
+- **Passif par défaut.** Une investigation n'autorise que la collecte passive, sauf si elle est créée avec
+  `--allow-direct`. Le contact direct se limite à des requêtes ordinaires de visiteur : une page HTTPS et une poignée
+  de main TLS par cible. Le scan de ports, la force brute et l'exploitation n'existent pas dans VELTRIX.
+- **Méthodes imposées à chaque appel réseau.** Un plugin passif ne peut joindre aucune cible du périmètre : il passe par
+  des sources tierces. Un plugin direct ne peut joindre que les cibles du périmètre. Une redirection vers un hôte hors
+  périmètre n'est pas suivie, elle est enregistrée.
 - **Périmètre obligatoire.** Une investigation déclare un responsable, un motif, des cibles et une date d'expiration.
   Les cibles privées, internes ou trop larges sont refusées : IP privées, `.local`, plages plus larges qu'un /16.
 - **Traçabilité.** Chaque action sensible est inscrite dans un journal d'audit. Ce journal garde le nombre et le type
@@ -227,6 +238,7 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Rapports JSON, Markdown et HTML
 - [x] Preuves brutes avec empreinte SHA-256, notes et hypothèses de l'analyste
 - [x] Erreurs traduites en français
+- [x] Contact direct autorisé par le périmètre : technologies web, en-têtes de sécurité, certificat TLS
 - [ ] Horodatage ou signature des preuves
 - [ ] Chiffrement des secrets ou trousseau système
 - [ ] Mode connecté à l'API VELTRIX

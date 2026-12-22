@@ -1,12 +1,15 @@
 """Outbound network access given to plugins.
 
-Plugins never open connections themselves: they receive a `SafeHttpClient` and a `DnsClient`.
+Plugins never open connections themselves: they receive a `SafeHttpClient`, a `DnsClient` and,
+for plugins allowed to contact a target directly, a `SafeTlsClient`.
 The HTTP client only reaches HTTPS URLs on public addresses, re-checks every redirect, bounds
-the time and size of each response, and spaces requests to the same host.
+the time and size of each response, and spaces requests to the same host. The TLS client only
+opens a handshake on port 443 of a public address, reads the certificate and closes.
 """
 
 import ipaddress
 import socket
+import ssl
 import threading
 import time
 from collections.abc import Callable
@@ -25,9 +28,13 @@ from veltrix_cli.errors import NetworkError
 MAX_BYTES = 2_000_000
 MAX_BYTES_CEILING = 20_000_000  # no plugin may ask for more, whatever its source
 MAX_REDIRECTS = 3
+MAX_HEADERS = 100
+JSON_ACCEPT = "application/rdap+json, application/json"
+PAGE_ACCEPT = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"
 REDIRECT_CODES = {301, 302, 303, 307, 308}
 
 Resolve = Callable[[str], list[str]]
+AllowHost = Callable[[str], bool]  # whether a caller may reach a host (checked on every hop)
 
 
 def system_resolve(host: str) -> list[str]:
@@ -69,12 +76,29 @@ class HttpResponse:
     data: Any
     body: bytes = b""  # raw bytes received, kept as evidence
     media_type: str | None = None
+    headers: tuple[tuple[str, str], ...] = ()  # response headers, in order, names in lower case
 
 
 class HttpClient(Protocol):
     """What plugins may call on the HTTP client (the safe client, or a recording wrapper)."""
 
-    def get_json(self, url: str, *, max_bytes: int | None = None, timeout: float | None = None) -> HttpResponse: ...
+    def get_json(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse: ...
+
+    def get_page(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse: ...
 
 
 class Resolver(Protocol):
@@ -103,7 +127,7 @@ class SafeHttpClient:
         self._client = httpx.Client(
             timeout=timeout,
             follow_redirects=False,
-            headers={"User-Agent": user_agent, "Accept": "application/rdap+json, application/json"},
+            headers={"User-Agent": user_agent},
             transport=transport,
             trust_env=False,
         )
@@ -124,23 +148,65 @@ class SafeHttpClient:
                 self._sleep(wait)
             self._last[host] = time.monotonic()
 
-    def get_json(self, url: str, *, max_bytes: int | None = None, timeout: float | None = None) -> HttpResponse:
+    def get_json(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:
         """GET a JSON document. 4xx/5xx come back with `data=None`; policy and transport errors raise.
 
         A plugin may ask for a larger response or a longer wait for a slow source, within bounds.
+        `allow_host` is checked on every URL: the first one is refused, a redirect to a host it
+        refuses is not followed and comes back as the 3xx response itself.
         """
+        response = self._fetch(url, JSON_ACCEPT, max_bytes, timeout, allow_host)
+        if response.status != 200:
+            return response
+        try:
+            data = httpx.Response(200, content=response.body).json()
+        except ValueError as exc:
+            raise NetworkError(f"{urlsplit(response.url).hostname} returned invalid JSON") from exc
+        return HttpResponse(response.url, 200, data, response.body, response.media_type, response.headers)
+
+    def get_page(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:
+        """GET a web page as a visitor would: status, headers and raw body, whatever the status.
+
+        Nothing is parsed or executed here: `data` stays None and the body is untrusted bytes.
+        """
+        return self._fetch(url, PAGE_ACCEPT, max_bytes, timeout, allow_host)
+
+    def _fetch(
+        self, url: str, accept: str, max_bytes: int | None, timeout: float | None, allow_host: AllowHost | None
+    ) -> HttpResponse:
         limit = min(max_bytes or self._max_bytes, MAX_BYTES_CEILING)
         wait = min(timeout, 120.0) if timeout else None
         for _ in range(MAX_REDIRECTS + 1):
             host = check_public_url(url, self._resolve)
+            if allow_host is not None and not allow_host(host):
+                raise NetworkError(f"refused {host}: outside what this plugin may reach")
             self._pace(host)
             try:
-                with self._client.stream("GET", url, timeout=wait or self._client.timeout) as response:
+                with self._client.stream(
+                    "GET", url, headers={"Accept": accept}, timeout=wait or self._client.timeout
+                ) as response:
                     if response.status_code in REDIRECT_CODES:
                         location = response.headers.get("location")
                         if not location:
                             raise NetworkError(f"redirect without a location from {host}")
-                        url = urljoin(url, location)
+                        following = urljoin(url, location)
+                        if allow_host is not None and not allow_host(urlsplit(following).hostname or ""):
+                            return HttpResponse(url, response.status_code, None, b"", None, _headers(response))
+                        url = following
                         continue
                     body = self._read(response, limit)
             except httpx.TimeoutException as exc:
@@ -148,12 +214,7 @@ class SafeHttpClient:
             except httpx.HTTPError as exc:
                 raise NetworkError(f"request to {host} failed ({exc.__class__.__name__})") from exc
             media_type = response.headers.get("content-type", "").split(";")[0].strip()[:100] or None
-            if response.status_code != 200:
-                return HttpResponse(url, response.status_code, None, body, media_type)
-            try:
-                return HttpResponse(url, 200, httpx.Response(200, content=body).json(), body, media_type)
-            except ValueError as exc:
-                raise NetworkError(f"{host} returned invalid JSON") from exc
+            return HttpResponse(url, response.status_code, None, body, media_type, _headers(response))
         raise NetworkError(f"too many redirects (more than {MAX_REDIRECTS})")
 
     @staticmethod
@@ -166,6 +227,10 @@ class SafeHttpClient:
                 raise NetworkError(f"response larger than {limit} bytes refused")
             chunks.append(chunk)
         return b"".join(chunks)
+
+
+def _headers(response: httpx.Response) -> tuple[tuple[str, str], ...]:
+    return tuple((name.lower(), value) for name, value in response.headers.multi_items())[:MAX_HEADERS]
 
 
 @dataclass(frozen=True)
@@ -203,3 +268,104 @@ class DnsClient:
 
     def reverse_name(self, address: str) -> str:
         return dns.reversename.from_address(address).to_text()
+
+
+@dataclass(frozen=True)
+class TlsInfo:
+    """What a TLS handshake showed. `certificate` is the server's DER certificate, untrusted bytes."""
+
+    host: str
+    address: str
+    protocol: str | None
+    cipher: str | None
+    trusted: bool  # the chain and the name were accepted by this system's certificate store
+    verify_error: str | None
+    certificate: bytes
+
+
+class TlsProber(Protocol):
+    """What plugins may call on the TLS client (the safe client, or a recording wrapper)."""
+
+    def probe(self, host: str) -> TlsInfo: ...
+
+
+class SafeTlsClient:
+    """Opens one TLS handshake on port 443 of a public address, reads the certificate and closes.
+
+    Nothing is sent after the handshake. The address is checked once and the connection goes to
+    that very address, so a second DNS answer cannot redirect it to a private one.
+    """
+
+    def __init__(
+        self,
+        *,
+        timeout: float,
+        min_interval: float = 1.0,
+        resolve: Resolve = system_resolve,
+        connect: Callable[[tuple[str, int], float], socket.socket] = socket.create_connection,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._timeout = timeout
+        self._min_interval = min_interval
+        self._resolve = resolve
+        self._connect = connect
+        self._sleep = sleep
+        self._last: dict[str, float] = {}
+        self._lock = threading.Lock()
+
+    def _pace(self, host: str) -> None:
+        with self._lock:
+            wait = self._last.get(host, -1e9) + self._min_interval - time.monotonic()
+            if wait > 0:
+                self._sleep(wait)
+            self._last[host] = time.monotonic()
+
+    def _public_address(self, host: str) -> str:
+        """Resolve once, refuse unless every address is public, and return the one to connect to."""
+        try:
+            addresses = [ipaddress.ip_address(host).compressed]
+        except ValueError:
+            addresses = self._resolve(host)
+        if not addresses:
+            raise NetworkError(f"cannot resolve {host}")
+        for address in addresses:
+            if not ipaddress.ip_address(address).is_global:
+                raise NetworkError(f"refused {host}: it resolves to a non-public address")
+        return addresses[0]
+
+    def probe(self, host: str) -> TlsInfo:
+        address = self._public_address(host)
+        self._pace(host)
+        verified = ssl.create_default_context()
+        verified.minimum_version = ssl.TLSVersion.TLSv1_2
+        try:
+            return self._handshake(host, address, verified, trusted=True, error=None)
+        except ssl.SSLCertVerificationError as exc:
+            reason = str(exc.verify_message or exc.reason or "certificate rejected")[:200]
+        # The certificate was rejected: look at it anyway, without trusting it, to say why.
+        unverified = ssl.create_default_context()
+        unverified.check_hostname = False
+        # Read-only inspection: the handshake ends, nothing is sent over this connection.
+        unverified.verify_mode = ssl.CERT_NONE  # nosec B501
+        return self._handshake(host, address, unverified, trusted=False, error=reason)
+
+    def _handshake(
+        self, host: str, address: str, context: ssl.SSLContext, *, trusted: bool, error: str | None
+    ) -> TlsInfo:
+        try:
+            with self._connect((address, 443), self._timeout) as raw:
+                raw.settimeout(self._timeout)
+                with context.wrap_socket(raw, server_hostname=host) as tls:
+                    certificate = tls.getpeercert(binary_form=True) or b""
+                    cipher = tls.cipher()
+                    return TlsInfo(
+                        host, address, tls.version(), cipher[0] if cipher else None, trusted, error, certificate
+                    )
+        except ssl.SSLCertVerificationError:
+            raise
+        except TimeoutError as exc:
+            raise NetworkError(f"{host} did not answer the TLS handshake in time") from exc
+        except ssl.SSLError as exc:
+            raise NetworkError(f"TLS handshake with {host} failed ({exc.reason or exc.__class__.__name__})") from exc
+        except OSError as exc:
+            raise NetworkError(f"cannot connect to {host} on port 443 ({exc.__class__.__name__})") from exc
