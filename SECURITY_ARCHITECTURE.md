@@ -1,6 +1,6 @@
 # SECURITY_ARCHITECTURE.md
 
-# NEXUS OSINT — Security Architecture
+# VELTRIX OSINT — Security Architecture
 
 **Version :** 1.0.0  
 **Statut :** Architecture de référence  
@@ -8,7 +8,7 @@
 
 ## 1. Objectif
 
-Définir les principes, mécanismes et contrôles de sécurité applicables à NEXUS OSINT.
+Définir les principes, mécanismes et contrôles de sécurité applicables à VELTRIX OSINT.
 
 Le framework doit fonctionner selon une approche Secure by Design et Secure by Default. La collecte passive de renseignements publics et autorisés constitue le mode opérationnel par défaut.
 

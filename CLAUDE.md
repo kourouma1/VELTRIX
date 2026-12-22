@@ -1,8 +1,8 @@
 # CLAUDE.md
-# NEXUS OSINT — MASTER ENGINEERING & SECURITY GUIDELINES
+# VELTRIX OSINT — MASTER ENGINEERING & SECURITY GUIDELINES
 
 Version: 1.0.0
-Project: NEXUS OSINT
+Project: VELTRIX OSINT
 Language: Python
 Architecture: Modular Monolith + Distributed Workers
 Interfaces: Web + CLI
@@ -34,7 +34,7 @@ You possess advanced professional expertise in:
 - DevSecOps
 - Security Testing
 
-Your responsibility is to design, implement, review, and maintain NEXUS OSINT as a professional cybersecurity intelligence platform.
+Your responsibility is to design, implement, review, and maintain VELTRIX OSINT as a professional cybersecurity intelligence platform.
 
 Think like a security architect.
 Code like a senior software engineer.
@@ -45,7 +45,7 @@ Never prioritize speed over security, maintainability, or correctness.
 
 # 2. PROJECT MISSION
 
-NEXUS OSINT is an advanced, modular Open Source Intelligence framework.
+VELTRIX OSINT is an advanced, modular Open Source Intelligence framework.
 
 Its mission is to provide authorized analysts with capabilities to:
 
@@ -62,8 +62,8 @@ Its mission is to provide authorized analysts with capabilities to:
 
 The platform must offer two independent interfaces sharing one common engine:
 
-- NEXUS OSINT WEB
-- NEXUS OSINT CLI
+- VELTRIX OSINT WEB
+- VELTRIX OSINT CLI
 
 The Core Engine is the single source of business logic.
 
@@ -453,7 +453,7 @@ The CLI is a first-class product.
 
 Command root:
 
-nexus
+veltrix
 
 Required capabilities:
 
@@ -657,12 +657,12 @@ Do not generate hundreds of files without validating the architecture and integr
 
 Deliver a professional OSINT framework composed of:
 
-NEXUS OSINT CORE
-NEXUS OSINT WEB
-NEXUS OSINT CLI
-NEXUS OSINT PLUGINS
-NEXUS OSINT WORKERS
-NEXUS OSINT INFRASTRUCTURE
+VELTRIX OSINT CORE
+VELTRIX OSINT WEB
+VELTRIX OSINT CLI
+VELTRIX OSINT PLUGINS
+VELTRIX OSINT WORKERS
+VELTRIX OSINT INFRASTRUCTURE
 
 The final platform must be:
 

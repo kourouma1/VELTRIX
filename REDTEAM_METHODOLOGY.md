@@ -1,13 +1,13 @@
 # REDTEAM_METHODOLOGY.md
 
-# NEXUS OSINT — Red Team Methodology
+# VELTRIX OSINT — Red Team Methodology
 
 **Version :** 1.0.0  
 **Statut :** Référentiel opérationnel
 
 ## 1. Objectif
 
-Définir une méthodologie professionnelle pour évaluer la sécurité de NEXUS OSINT et des systèmes explicitement autorisés.
+Définir une méthodologie professionnelle pour évaluer la sécurité de VELTRIX OSINT et des systèmes explicitement autorisés.
 
 Les évaluations doivent être contrôlées, documentées, reproductibles et non destructives par défaut.
 
@@ -159,7 +159,7 @@ Après correction :
 - Vérifier les régressions.
 - Mettre à jour le statut.
 
-## 5. Domaines de contrôle NEXUS OSINT
+## 5. Domaines de contrôle VELTRIX OSINT
 
 ### Core Engine
 

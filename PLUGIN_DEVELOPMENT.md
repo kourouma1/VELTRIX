@@ -1,6 +1,6 @@
 # PLUGIN_DEVELOPMENT.md
 
-# NEXUS OSINT — Plugin Development Standard
+# VELTRIX OSINT — Plugin Development Standard
 
 **Version :** 1.0.0  
 **Langage :** Python 3.12+  
@@ -8,7 +8,7 @@
 
 ## 1. Objectif
 
-Définir un standard commun pour le développement des plugins NEXUS OSINT.
+Définir un standard commun pour le développement des plugins VELTRIX OSINT.
 
 Tous les plugins doivent respecter le contrat du Core Engine et être compatibles avec les interfaces Web et CLI.
 
@@ -70,7 +70,7 @@ class BaseOSINTPlugin(ABC):
         return {"status": "ok"}
 ```
 
-Le contrat définitif doit être placé dans `nexus_core`.
+Le contrat définitif doit être placé dans `veltrix_core`.
 
 Les plugins doivent importer les modèles et exceptions du Core Engine.
 
