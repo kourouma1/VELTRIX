@@ -3,15 +3,15 @@
 </p>
 
 <p align="center">
-  <strong>Plateforme de renseignement en sources ouvertes (OSINT) pour analystes autorisés.</strong><br>
-  Une interface web et une CLI pour mener des investigations passives, traçables et dans un périmètre défini.
+  <strong>VELTRIX OSINT CLI — le renseignement en sources ouvertes depuis le terminal.</strong><br>
+  Des investigations passives, traçables et dans un périmètre défini, pour analystes autorisés.
 </p>
 
 <p align="center">
   <img alt="Statut : préversion" src="https://img.shields.io/badge/statut-pr%C3%A9version-f5c518?style=flat-square&labelColor=111111">
   <img alt="Python 3.12+" src="https://img.shields.io/badge/Python-3.12%2B-f5c518?style=flat-square&labelColor=111111&logo=python&logoColor=white">
-  <img alt="Next.js 16" src="https://img.shields.io/badge/Next.js-16-f5c518?style=flat-square&labelColor=111111&logo=nextdotjs&logoColor=white">
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-f5c518?style=flat-square&labelColor=111111&logo=typescript&logoColor=white">
+  <img alt="Typer + Rich" src="https://img.shields.io/badge/Typer%20%2B%20Rich-CLI-f5c518?style=flat-square&labelColor=111111">
+  <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-f5c518?style=flat-square&labelColor=111111&logo=sqlite&logoColor=white">
 </p>
 
 ---
@@ -24,14 +24,14 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> Aucune collecte OSINT n'est encore branchée : l'interface web tourne sur une API de démonstration, et la CLI fournit
-> son socle (configuration, investigations, audit) sans module de collecte.
+> La CLI fournit aujourd'hui son socle (configuration, investigations, audit, plugins) : **aucun module de collecte
+> n'est encore branché**.
 
 ## Sommaire
 
 - [Vision](#vision)
 - [État du projet](#état-du-projet)
-- [Aperçu des interfaces](#aperçu-des-interfaces)
+- [Aperçu de la CLI](#aperçu-de-la-cli)
 - [Structure du dépôt](#structure-du-dépôt)
 - [Démarrage rapide](#démarrage-rapide)
 - [Principes de sécurité](#principes-de-sécurité)
@@ -40,6 +40,10 @@
 - [Contribuer](#contribuer)
 
 ## Vision
+
+VELTRIX OSINT est une plateforme de renseignement en sources ouvertes. Ce dépôt contient sa **CLI**, `veltrix` : un
+programme Python autonome pour le terminal, les scripts et la CI. L'interface web de VELTRIX est développée dans un
+dépôt séparé.
 
 VELTRIX OSINT aide un analyste à :
 
@@ -58,43 +62,25 @@ menaces, technologies, géographie, relations et rapports.
 
 ## État du projet
 
-| Composant | Dossier | État |
-|---|---|---|
-| **Interface web** | [`web/frontend`](web/frontend) | 🟡 Préversion. Toutes les pages existent, branchées sur une **API de démonstration** (données fictives). |
-| **CLI** | [`cli`](cli) | 🟡 Socle livré : configuration, profils, secrets, investigations avec périmètre, journal d'audit, système de plugins, diagnostic. **Aucun module de collecte.** |
-| **Backend / API** | `web/backend` | ⚪ Pas commencé. Le contrat d'API attendu est documenté côté frontend. |
-| **Plugins de collecte** | — | ⚪ Seul le contrat des plugins existe, dans la CLI. |
-| **Workers asynchrones** | — | ⚪ Pas commencé. |
+| Composant | État |
+|---|---|
+| **Socle** | 🟢 Configuration et profils, secrets, sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
+| **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthode passive), liste, clôture, suppression. |
+| **Journal d'audit** | 🟢 Chaque création, clôture et suppression est enregistrée dans la base locale. |
+| **Plugins** | 🟡 Contrat et détection automatique en place ; aucun plugin de collecte livré, aucune commande ne les exécute encore. |
+| **Modules de collecte** | ⚪ Domaine, IP, e-mail… pas encore implémentés. |
+| **Observations, preuves, rapports** | ⚪ Pas commencés. |
+| **Mode connecté (API)** | ⚪ Pas commencé : la CLI fonctionne en local uniquement. |
 
 Légende : 🟢 opérationnel · 🟡 partiel ou en préversion · ⚪ pas commencé.
 
-## Aperçu des interfaces
+## Aperçu de la CLI
 
-### Interface web (`web/frontend`)
-
-Application Next.js à thème sombre et charte jaune, en anglais et en français. Elle comprend :
-
-- **Partie publique** :
-  - une page d'accueil avec un champ d'aperçu gratuit (domaine, IP, URL) ;
-  - l'inscription et la connexion, avec double authentification ;
-  - une **académie OSINT** de 20 leçons avec quiz.
-- **Espace analyste** :
-  - un tableau de bord et un centre de commandement avec globe 3D ;
-  - les investigations : entités, observations, relations, graphe 2D/3D, chronologie, preuves, sources, rapports ;
-  - les tâches, les plugins, les intégrations, les utilisateurs, le journal d'audit et les paramètres.
-- **États prévus partout** : chargement, vide, erreur et succès. Les contrôles d'accessibilité (axe) font partie des
-  tests de bout en bout.
-
-Les données affichées viennent d'une **API de démonstration**, active seulement en développement. Elle n'est jamais
-incluse dans un build de production : un script le vérifie.
-
-### CLI (`cli`)
-
-Programme Python autonome, `veltrix`, pensé pour le terminal, les scripts et la CI. Il fonctionne sans serveur, avec une
-base SQLite locale.
+La CLI fonctionne sans serveur, avec une base SQLite locale. Les données sortent sur stdout (tableau ou JSON) et les
+messages sur stderr, ce qui permet de l'enchaîner avec `jq` ou de l'utiliser en CI.
 
 ```text
-veltrix doctor                         # vérifie l'installation
+veltrix doctor                             # vérifie l'installation
 veltrix config secret set shodan_api_key   # secret saisi sans écho, jamais affiché
 veltrix investigation create \
   --name "Audit example" \
@@ -102,22 +88,30 @@ veltrix investigation create \
   --target domain:example.org --target 203.0.113.0/24 --expires 30d
 veltrix --json investigation list | jq
 veltrix audit list
+veltrix modules list                       # les 12 domaines et leur état
 ```
 
-Le détail des commandes, des codes de sortie et de la configuration est dans [`cli/README.md`](cli/README.md).
+| Commande | Rôle |
+|---|---|
+| `veltrix version` | Version de la CLI et de Python |
+| `veltrix doctor` | Diagnostic de l'installation |
+| `veltrix config …` | Réglages, profils et secrets |
+| `veltrix investigation …` | Investigations et périmètre autorisé |
+| `veltrix audit list` | Journal d'audit |
+| `veltrix plugins …` / `veltrix modules …` | Plugins installés et domaines de renseignement |
+| `veltrix db status \| upgrade` | Schéma de la base locale |
+
+Le détail des options, des codes de sortie et de la configuration est dans [`cli/README.md`](cli/README.md).
 
 ## Structure du dépôt
 
 ```text
 .
-├── cli/                    # VELTRIX OSINT CLI (Python, Typer, SQLAlchemy)
+├── cli/                    # VELTRIX OSINT CLI
 │   ├── src/veltrix_cli/    #   domain · services · storage · plugins · commands
-│   └── tests/              #   pytest, données synthétiques
-├── web/
-│   ├── frontend/           # VELTRIX OSINT WEB (Next.js, React, TypeScript, Tailwind)
-│   │   └── docs/design/    #   plan de design, contrat d'API, rapport de validation
-│   └── backend/            # API FastAPI (à venir)
-├── docs/                   # cahiers des charges et ressources (logo)
+│   ├── tests/              #   pytest, données synthétiques
+│   └── README.md           #   documentation détaillée de la CLI
+├── docs/                   # cahier des charges et ressources (logo)
 ├── CLAUDE.md               # règles d'ingénierie et de sécurité du projet
 ├── SECURITY_ARCHITECTURE.md
 ├── REDTEAM_METHODOLOGY.md
@@ -126,44 +120,17 @@ Le détail des commandes, des codes de sortie et de la configuration est dans [`
 
 ## Démarrage rapide
 
-### Interface web
-
-Il faut Node.js 24 ou plus récent et npm 11 ou plus récent.
-
-```sh
-cd web/frontend
-npm install
-NEXT_PUBLIC_VELTRIX_API_MODE=mock npm run dev
-```
-
-Ouvrez ensuite <http://localhost:3000/welcome>. En mode démonstration, n'importe quel mot de passe de 12 caractères ou
-plus est accepté. Le code de double authentification est n'importe quel code à 6 chiffres, sauf `000000`.
-
-| Identifiant | Rôle |
-|---|---|
-| `jpetit` | Administrateur (avec double authentification) |
-| `cdurand` | Analyste (avec double authentification) |
-| `nbernard` | Lecteur |
-
-Ces comptes sont fictifs et n'existent que dans l'API de démonstration.
-
-Vérifications :
-
-```sh
-npm run check        # types, lint, tests unitaires
-npm run test:e2e     # Playwright (ordinateur et mobile) + axe
-```
-
-### CLI
-
 Il faut Python 3.12 ou plus récent et [uv](https://docs.astral.sh/uv/).
 
 ```sh
-cd cli
+git clone git@github.com:kourouma1/VELTRIX.git
+cd VELTRIX/cli
 uv sync
 uv run veltrix doctor
 uv run veltrix --help
 ```
+
+Pour installer la commande `veltrix` pour votre utilisateur, depuis la racine du dépôt : `uv tool install ./cli`.
 
 Vérifications :
 
@@ -183,8 +150,8 @@ uv run ruff check . && uv run mypy src tests && uv run bandit -c pyproject.toml 
 - **Secrets.** Aucune clé n'est écrite dans le code ni commitée. Dans la CLI, un secret passe par une saisie masquée,
   l'entrée standard ou une variable `VELTRIX_SECRET_*`. Il n'est jamais affiché et le fichier de configuration est
   lisible par son seul propriétaire (0600).
-- **Pas de résultats inventés.** Quand une source n'est pas branchée, l'interface et la CLI le disent au lieu d'afficher
-  des données fabriquées.
+- **Pas de résultats inventés.** Un module non implémenté est affiché comme tel ; la CLI n'affiche jamais de données
+  fabriquées.
 - **Données de test synthétiques.** Les tests n'utilisent que des valeurs réservées : `example.org` (RFC 2606),
   `203.0.113.0/24` (RFC 5737) et `2001:db8::/32` (RFC 3849).
 
@@ -195,9 +162,6 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 | Document | Contenu |
 |---|---|
 | [`cli/README.md`](cli/README.md) | Installation, commandes, configuration, secrets et codes de sortie de la CLI |
-| [`web/frontend/README.md`](web/frontend/README.md) | Commandes et conventions du frontend |
-| [`web/frontend/docs/design/DESIGN_PLAN.md`](web/frontend/docs/design/DESIGN_PLAN.md) | Plan de design, écrans et écarts documentés |
-| [`web/frontend/docs/design/API_CONTRACT.md`](web/frontend/docs/design/API_CONTRACT.md) | Contrat d'API attendu par le frontend |
 | [`SECURITY_ARCHITECTURE.md`](SECURITY_ARCHITECTURE.md) | Architecture et contrôles de sécurité |
 | [`REDTEAM_METHODOLOGY.md`](REDTEAM_METHODOLOGY.md) | Méthodologie d'évaluation autorisée |
 | [`PLUGIN_DEVELOPMENT.md`](PLUGIN_DEVELOPMENT.md) | Écriture de plugins de collecte |
@@ -205,15 +169,15 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 
 ## Feuille de route
 
-- [x] Interface web complète, branchée sur une API de démonstration
-- [x] Page d'accueil publique, inscription et académie OSINT
-- [x] Socle de la CLI : configuration, investigations avec périmètre, audit, plugins
-- [ ] CLI : premiers modules passifs (domaine, IP, e-mail), observations et sources
-- [ ] CLI : preuves, corrélation et rapports (JSON, HTML, PDF)
-- [ ] Backend FastAPI, PostgreSQL et authentification réelle
-- [ ] Workers Celery/Redis pour les tâches longues
-- [ ] Branchement de l'interface web sur l'API réelle
-- [ ] Déploiement : Docker Compose, Nginx, CI
+- [x] Socle : configuration, profils, secrets, sortie JSON, codes de sortie, diagnostic
+- [x] Investigations avec périmètre autorisé et journal d'audit
+- [x] Contrat de plugin et détection automatique
+- [ ] Premiers modules passifs : domaine (DNS, RDAP), IP (DNS inverse, ASN), e-mail (MX, SPF, DMARC)
+- [ ] Observations avec provenance et niveau de confiance
+- [ ] Preuves, corrélation des entités et graphe de relations
+- [ ] Rapports JSON, HTML et PDF
+- [ ] Chiffrement des secrets ou trousseau système
+- [ ] Mode connecté à l'API VELTRIX
 
 ## Contribuer
 
