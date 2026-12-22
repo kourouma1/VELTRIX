@@ -1,0 +1,70 @@
+[project]
+name = "veltrix-osint-cli"
+version = "0.1.0"
+description = "VELTRIX OSINT command-line interface: passive, authorized open-source intelligence."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "Proprietary" }
+authors = [{ name = "VELTRIX OSINT" }]
+dependencies = [
+  "typer>=0.15,<1",
+  "rich>=13.9,<15",
+  "pydantic>=2.10,<3",
+  "PyYAML>=6.0.2,<7",
+  "SQLAlchemy>=2.0.36,<2.1",
+  "alembic>=1.14,<2",
+  "platformdirs>=4.3,<5",
+]
+
+[project.scripts]
+veltrix = "veltrix_cli.app:main"
+
+[project.entry-points."veltrix.plugins"]
+# Collection plugins register here (none in the foundation batch).
+
+[dependency-groups]
+dev = [
+  "pytest>=8.3",
+  "pytest-cov>=6.0",
+  "ruff>=0.8",
+  "mypy>=1.13",
+  "types-PyYAML>=6.0",
+  "bandit>=1.8",
+]
+
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/veltrix_cli"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF", "PL"]
+ignore = ["PLR0913", "PLR0917", "PLR2004"]  # Typer commands take one parameter per option
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004"]
+"src/veltrix_cli/storage/migrations/**" = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["veltrix_cli.storage.migrations.*"]
+ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.bandit]
+exclude_dirs = ["tests"]

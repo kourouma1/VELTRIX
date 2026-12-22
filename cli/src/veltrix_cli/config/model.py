@@ -1,0 +1,63 @@
+"""Configuration model: profiles in a YAML file, overridden by environment variables."""
+
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+
+OutputFormat = Literal["table", "json"]
+ColorMode = Literal["auto", "always", "never"]
+LogLevel = Literal["debug", "info", "warning", "error"]
+SecretName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{1,63}$")]
+ProfileName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
+
+
+class NetworkSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    timeout_seconds: float = Field(default=10.0, gt=0, le=120)
+    user_agent: str = Field(default="VELTRIX-OSINT-CLI", min_length=1, max_length=200)
+
+
+class PluginSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    disabled: list[str] = Field(default_factory=list)
+
+
+class Profile(BaseModel):
+    """One named set of settings. Secrets are kept apart and never printed in clear."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    output: OutputFormat = "table"
+    color: ColorMode = "auto"
+    log_level: LogLevel = "warning"
+    database_url: str | None = None
+    network: NetworkSettings = Field(default_factory=NetworkSettings)
+    plugins: PluginSettings = Field(default_factory=PluginSettings)
+    secrets: dict[SecretName, str] = Field(default_factory=dict)
+
+    @field_validator("database_url")
+    @classmethod
+    def _sqlite_or_postgres(cls, value: str | None) -> str | None:
+        if value is not None and not value.startswith(("sqlite:///", "postgresql+psycopg://", "postgresql://")):
+            raise ValueError("database_url must be a sqlite:/// or postgresql:// URL")
+        return value
+
+
+class ConfigFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    active_profile: ProfileName = "default"
+    profiles: dict[ProfileName, Profile] = Field(default_factory=lambda: {"default": Profile()})
+
+
+# Keys `config set` may change, with dotted paths inside the active profile.
+SETTABLE_KEYS: tuple[str, ...] = (
+    "output",
+    "color",
+    "log_level",
+    "database_url",
+    "network.timeout_seconds",
+    "network.user_agent",
+)

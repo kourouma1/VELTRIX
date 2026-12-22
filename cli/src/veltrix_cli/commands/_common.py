@@ -1,0 +1,61 @@
+"""Helpers shared by the commands: error handling and interactive prompts."""
+
+import functools
+import logging
+import sys
+from collections.abc import Callable
+from typing import ParamSpec, TypeVar
+
+import typer
+
+from veltrix_cli import context
+from veltrix_cli.errors import ValidationError, VeltrixError
+from veltrix_cli.exit_codes import ExitCode
+
+P = ParamSpec("P")
+R = TypeVar("R")
+log = logging.getLogger("veltrix")
+
+
+def handle_errors[**P, R](func: Callable[P, R]) -> Callable[P, R]:
+    """Turn known errors into a message on stderr and their exit code; hide tracebacks unless --debug."""
+
+    @functools.wraps(func)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        ctx = kwargs.get("ctx", args[0] if args else None)
+        if not hasattr(ctx, "find_root"):
+            raise TypeError("commands take the Typer context as `ctx`")
+        state = context.get(ctx)  # type: ignore[arg-type]
+        try:
+            return func(*args, **kwargs)
+        except (typer.Exit, typer.Abort, typer.TyperException):
+            raise
+        except VeltrixError as exc:
+            state.output.error(exc.message, exc.hint)
+            raise typer.Exit(int(exc.exit_code)) from None
+        except KeyboardInterrupt:
+            state.output.error("interrupted")
+            raise typer.Exit(int(ExitCode.INTERRUPTED)) from None
+        except Exception as exc:
+            if state.debug:
+                raise
+            log.debug("unexpected error", exc_info=True)
+            state.output.error(f"unexpected error ({exc.__class__.__name__})", "Run again with --debug for details.")
+            raise typer.Exit(int(ExitCode.ERROR)) from None
+
+    return wrapper
+
+
+def interactive() -> bool:
+    return sys.stdin.isatty() and sys.stderr.isatty()
+
+
+def ask(value: str | None, label: str, *, default: str | None = None) -> str:
+    """Use the option when given; otherwise prompt in a terminal, or fail in scripts."""
+    if value:
+        return value
+    if default is not None and not interactive():
+        return default
+    if not interactive():
+        raise ValidationError(f"missing value: {label}", hint="Pass it as an option in non-interactive use.")
+    return str(typer.prompt(label, default=default))
