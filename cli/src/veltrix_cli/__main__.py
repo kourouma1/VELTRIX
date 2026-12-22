@@ -1,3 +1,3 @@
-from veltrix_cli.app import main
+from veltrix_cli.launcher import main
 
 main()

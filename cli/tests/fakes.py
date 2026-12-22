@@ -1,0 +1,100 @@
+"""Test doubles: DNS and HTTP clients that answer from memory, and synthetic plugins."""
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from importlib.metadata import EntryPoint
+from typing import Any, ClassVar
+
+from veltrix_cli.domain.targets import Target, TargetType
+from veltrix_cli.errors import NetworkError
+from veltrix_cli.net import DnsAnswer, HttpResponse
+from veltrix_cli.plugins import registry
+from veltrix_cli.plugins.base import Health, HealthStatus, Observation, Plugin, PluginContext
+
+
+@dataclass
+class FakeDns:
+    answers: dict[tuple[str, str], DnsAnswer] = field(default_factory=dict)
+    missing: set[str] = field(default_factory=set)
+    nameservers: tuple[str, ...] = ("192.0.2.53",)
+    asked: list[tuple[str, str]] = field(default_factory=list)
+
+    def query(self, name: str, rdtype: str) -> DnsAnswer:
+        self.asked.append((name, rdtype))
+        if name in self.missing:
+            return DnsAnswer((), None, exists=False)
+        return self.answers.get((name, rdtype), DnsAnswer((), None))
+
+    def reverse_name(self, address: str) -> str:
+        return ".".join(reversed(address.split("."))) + ".in-addr.arpa."
+
+
+@dataclass
+class FakeHttp:
+    pages: dict[str, tuple[int, Any]] = field(default_factory=dict)
+    asked: list[str] = field(default_factory=list)
+
+    def get_json(self, url: str) -> HttpResponse:
+        self.asked.append(url)
+        if url not in self.pages:
+            raise NetworkError(f"unexpected URL {url}")
+        status, data = self.pages[url]
+        return HttpResponse(url, status, data if status == 200 else None)
+
+
+def context(dns: FakeDns | None = None, http: FakeHttp | None = None) -> PluginContext:
+    return PluginContext(config={}, secrets={}, timeout_seconds=5, user_agent="test", http=http, dns=dns)  # type: ignore[arg-type]
+
+
+NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
+
+
+class EchoPlugin(Plugin):
+    """Returns two fixed observations for a domain."""
+
+    name: ClassVar[str] = "echo"
+    version: ClassVar[str] = "1.0.0"
+    description: ClassVar[str] = "Synthetic"
+    author: ClassVar[str] = "tests"
+    module: ClassVar[str] = "domain"
+    supported_targets: ClassVar[frozenset[TargetType]] = frozenset({TargetType.DOMAIN})
+
+    def validate(self, target: Target, context: PluginContext) -> None:
+        return None
+
+    def execute(self, target: Target, context: PluginContext) -> list[Observation]:
+        return [
+            Observation(
+                "test.kind", f"value-of-{target.value}", "synthetic", "https://example.org/source", NOW, confidence=0.9
+            ),
+            Observation("test.kind", "\x1b[31mred\x1b[0m [bold]markup[/bold]", "synthetic", None, NOW),
+        ]
+
+    def health_check(self, context: PluginContext) -> Health:
+        return Health(HealthStatus.OK, "fine")
+
+
+class BrokenPlugin(EchoPlugin):
+    name: ClassVar[str] = "broken"
+    supported_targets: ClassVar[frozenset[TargetType]] = frozenset({TargetType.DOMAIN, TargetType.IP})
+
+    def execute(self, target: Target, context: PluginContext) -> list[Observation]:
+        raise RuntimeError("boom")
+
+
+class GarbagePlugin(EchoPlugin):
+    name: ClassVar[str] = "garbage"
+    module: ClassVar[str] = "ip"
+    supported_targets: ClassVar[frozenset[TargetType]] = frozenset({TargetType.IP})
+
+    def execute(self, target: Target, context: PluginContext) -> list[Observation]:
+        return [
+            "not an observation",  # type: ignore[list-item]
+            Observation("Bad Type!", "x", "synthetic", None, NOW),
+            Observation("ok.kind", "", "synthetic", None, NOW),
+            Observation("ok.kind", "kept", "synthetic", "http://insecure.example/", NOW, confidence=7.0),
+        ]
+
+
+def entry_points(*classes: type[Plugin]) -> list[EntryPoint]:
+    return [EntryPoint(c.name, f"{__name__}:{c.__name__}", registry.GROUP) for c in classes]

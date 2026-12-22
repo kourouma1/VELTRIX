@@ -77,7 +77,10 @@ def _data_dir() -> Check:
 def _database(url: str | None) -> Check:
     try:
         database = Database(url)
-        current, head = database.current_revision(), database.head_revision()
+        try:
+            current, head = database.current_revision(), database.head_revision()
+        finally:
+            database.close()
     except Exception as exc:  # report any driver or file error as a failed check
         return Check("database", CheckStatus.FAIL, f"cannot open the database: {exc.__class__.__name__}")
     where = database.engine.url.render_as_string(hide_password=True)

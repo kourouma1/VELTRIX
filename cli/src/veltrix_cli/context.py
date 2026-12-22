@@ -39,3 +39,10 @@ def get(ctx: typer.Context) -> AppContext:
     if not isinstance(state, AppContext):  # set by the root callback
         raise RuntimeError("the root callback did not build the application context")
     return state
+
+
+def close(state: AppContext) -> None:
+    """Release the database of this command, if it was opened."""
+    database = state.__dict__.get("database")
+    if database is not None:
+        database.close()

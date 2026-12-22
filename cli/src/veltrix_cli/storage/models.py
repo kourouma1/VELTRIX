@@ -92,3 +92,53 @@ class AuditEventRow(Base):
     details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
 
     __table_args__ = (Index("ix_audit_events_occurred_at", "occurred_at"),)
+
+
+class CollectionRunRow(Base):
+    """One execution of one plugin on one target, successful or not."""
+
+    __tablename__ = "collection_runs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    investigation_id: Mapped[str] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False)
+    plugin: Mapped[str] = mapped_column(String(100), nullable=False)
+    plugin_version: Mapped[str] = mapped_column(String(50), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    target_value: Mapped[str] = mapped_column(String(2048), nullable=False)
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=_now)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # success | failed
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    observation_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+    __table_args__ = (Index("ix_collection_runs_investigation", "investigation_id", "started_at"),)
+
+
+class ObservationRow(Base):
+    """An observed fact with its provenance. Seen again later: `last_seen_at` moves, no duplicate."""
+
+    __tablename__ = "observations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    investigation_id: Mapped[str] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False)
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("collection_runs.id", ondelete="SET NULL"), nullable=True)
+    entity_type: Mapped[str] = mapped_column(String(20), nullable=False)
+    entity_value: Mapped[str] = mapped_column(String(2048), nullable=False)
+    type: Mapped[str] = mapped_column(String(64), nullable=False)
+    value: Mapped[str] = mapped_column(Text, nullable=False)
+    source: Mapped[str] = mapped_column(String(100), nullable=False)
+    source_url: Mapped[str | None] = mapped_column(String(2048), nullable=True)
+    plugin: Mapped[str] = mapped_column(String(100), nullable=False)
+    method: Mapped[str] = mapped_column(String(20), nullable=False)
+    confidence: Mapped[float | None] = mapped_column(nullable=True)
+    confidence_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verification: Mapped[str] = mapped_column(String(20), nullable=False, default="unverified")
+    first_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    valid_until: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
+    extra: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    __table_args__ = (
+        Index("ix_observations_investigation", "investigation_id", "entity_type", "entity_value"),
+        Index("ix_observations_identity", "investigation_id", "plugin", "entity_value", "type"),
+    )

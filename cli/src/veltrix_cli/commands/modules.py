@@ -5,15 +5,16 @@ import typer
 from veltrix_cli import context
 from veltrix_cli.commands._common import handle_errors
 from veltrix_cli.errors import NotFoundError
+from veltrix_cli.i18n import _
 from veltrix_cli.modules import MODULES, find
 from veltrix_cli.plugins.registry import discover
 
-app = typer.Typer(help="List the intelligence modules.", no_args_is_help=True)
+app = typer.Typer(help=_("List the intelligence modules."), no_args_is_help=True)
 
 
 def _providers(ctx: typer.Context) -> dict[str, list[str]]:
     state = context.get(ctx)
-    plugins, _ = discover(state.settings.profile.plugins.disabled)
+    plugins, _failures = discover(state.settings.profile.plugins.disabled)
     providers: dict[str, list[str]] = {}
     for plugin in plugins:
         if plugin.enabled:
@@ -21,39 +22,47 @@ def _providers(ctx: typer.Context) -> dict[str, list[str]]:
     return providers
 
 
-@app.command("list")
+def _status(plugins: list[str]) -> str:
+    return "available" if plugins else "not implemented"
+
+
+@app.command("list", help=_("List the modules. A module is available only when an enabled plugin provides it."))
 @handle_errors
 def list_cmd(ctx: typer.Context) -> None:
-    """List the modules. A module is available only when an enabled plugin provides it."""
     state = context.get(ctx)
     providers = _providers(ctx)
     rows = [
         {
             "name": m.name,
-            "title": m.title,
-            "status": "available" if providers.get(m.name) else "not implemented",
+            "title": _(m.title),
+            "status": _status(providers.get(m.name, [])),
             "plugins": providers.get(m.name, []),
-            "description": m.description,
+            "description": _(m.description),
         }
         for m in MODULES
     ]
-    state.output.table(rows, [("name", "Module"), ("title", "Title"), ("status", "Status"), ("plugins", "Plugins")])
+    if not state.output.json:
+        rows = [r | {"status": _(str(r["status"]))} for r in rows]
+    state.output.table(
+        rows, [("name", _("Module")), ("title", _("Title")), ("status", _("Status")), ("plugins", _("Plugins"))]
+    )
 
 
-@app.command("info")
+@app.command("info", help=_("Show one module."))
 @handle_errors
-def info(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
-    """Show one module."""
+def info(ctx: typer.Context, name: str = typer.Argument(..., help=_("Module name, e.g. domain."))) -> None:
     module = find(name)
     if module is None:
         raise NotFoundError(f"unknown module '{name}'", hint="See `veltrix modules list`.")
     plugins = _providers(ctx).get(module.name, [])
-    context.get(ctx).output.record(
+    output = context.get(ctx).output
+    status = _status(plugins)
+    output.record(
         {
             "name": module.name,
-            "title": module.title,
-            "description": module.description,
-            "status": "available" if plugins else "not implemented",
+            "title": _(module.title),
+            "description": _(module.description),
+            "status": status if output.json else _(status),
             "plugins": plugins,
         }
     )

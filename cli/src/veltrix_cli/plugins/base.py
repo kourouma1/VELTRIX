@@ -8,9 +8,13 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, ClassVar
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from veltrix_cli.domain.targets import Target, TargetType
+
+if TYPE_CHECKING:
+    from veltrix_cli.net import DnsClient, SafeHttpClient
 
 
 class HealthStatus(StrEnum):
@@ -35,18 +39,34 @@ class Observation:
     source_url: str | None
     collected_at: datetime
     method: str = "passive"
+    # Coarse level (0.3 low, 0.6 medium, 0.9 high) with the reason: never a mathematical certainty.
     confidence: float | None = None
+    confidence_reason: str | None = None
+    valid_until: datetime | None = None
     extra: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class PluginContext:
-    """What a plugin may use: its own configuration and secrets, a timeout. Nothing else."""
+    """What a plugin may use: its configuration and secrets, the guarded network clients, its cache."""
 
     config: dict[str, Any]
     secrets: dict[str, str]
     timeout_seconds: float
     user_agent: str
+    http: "SafeHttpClient | None" = None
+    dns: "DnsClient | None" = None
+    cache_dir: Path | None = None  # private directory of this plugin only
+
+    def require_http(self) -> "SafeHttpClient":
+        if self.http is None:
+            raise RuntimeError("this plugin needs the HTTP client")
+        return self.http
+
+    def require_dns(self) -> "DnsClient":
+        if self.dns is None:
+            raise RuntimeError("this plugin needs the DNS client")
+        return self.dns
 
 
 class Plugin(ABC):

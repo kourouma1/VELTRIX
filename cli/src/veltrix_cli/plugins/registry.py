@@ -1,7 +1,7 @@
 """Discovery of plugins through the `veltrix.plugins` entry-point group."""
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
 
 from veltrix_cli.plugins.base import Plugin
@@ -21,6 +21,7 @@ class PluginInfo:
     required_configuration: tuple[str, ...]
     enabled: bool
     entry_point: str
+    plugin_class: type[Plugin] | None = field(default=None, compare=False, repr=False)
 
     def as_dict(self) -> dict[str, object]:
         return {
@@ -73,6 +74,7 @@ def discover(disabled: list[str], points: list[EntryPoint] | None = None) -> tup
                 required_configuration=tuple(cls.required_configuration),
                 enabled=cls.name not in disabled,
                 entry_point=point.value,
+                plugin_class=cls,
             )
         )
     return sorted(found, key=lambda p: p.name), failures

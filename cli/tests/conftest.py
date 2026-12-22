@@ -1,8 +1,11 @@
 """Every test runs with its own configuration and data directories: nothing touches the real home."""
 
 import json
+import os
 from collections.abc import Callable
 from pathlib import Path
+
+os.environ["VELTRIX_LANG"] = "en"  # before the commands are defined: tests read the English texts
 
 import pytest
 from typer.testing import CliRunner, Result
@@ -14,6 +17,7 @@ from veltrix_cli.app import app
 def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     for name in (
         "VELTRIX_CONFIG",
+        "VELTRIX_INVESTIGATION",
         "VELTRIX_PROFILE",
         "VELTRIX_OUTPUT",
         "VELTRIX_COLOR",

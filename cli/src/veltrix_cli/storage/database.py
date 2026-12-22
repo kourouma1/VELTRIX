@@ -44,6 +44,10 @@ class Database:
                 ensure_private_dir(Path(path).parent)
         self._sessions = sessionmaker(self.engine, expire_on_commit=False)
 
+    def close(self) -> None:
+        """Close the pooled connections (the console runs many commands in one process)."""
+        self.engine.dispose()
+
     def current_revision(self) -> str | None:
         with self.engine.connect() as connection:
             return MigrationContext.configure(connection).get_current_revision()

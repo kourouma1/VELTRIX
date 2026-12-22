@@ -1,29 +1,44 @@
 # VELTRIX OSINT CLI
 
-`veltrix` is the command-line tool of VELTRIX OSINT for analysts working in a terminal, in
-scripts and in CI pipelines. It is a standalone Python program: it does not need the web
-application, an API server or a database server.
+`veltrix` is the command-line tool of VELTRIX OSINT for analysts who work in a terminal, in
+scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
+API server and no database server.
 
-**Status: foundation (version 0.1.0).** This version provides the configuration, the
-investigations and their authorized scope, the local audit trail, the plugin system and the
-checks. **It does not collect anything yet.** No collection plugin is shipped, and
-`veltrix modules list` shows every intelligence module as `not implemented` until a plugin
-provides it.
+**Status: version 0.2.0.** This version provides:
+
+- the configuration, profiles and secrets;
+- investigations and their authorized scope;
+- the local audit trail;
+- **passive collection** with five built-in plugins (DNS, RDAP domain, reverse DNS, RDAP IP,
+  email DNS configuration);
+- the stored observations;
+- an interactive console with a start-up banner;
+- help in English and French.
+
+Correlation, evidence and reports are not implemented yet. See [Limitations](#limitations-of-this-version).
 
 ## Architecture decision
 
 `CLAUDE.md` describes a single Core Engine that both the web application and the CLI would use.
-For the CLI, the project owner chose a **standalone CLI** (2026-12-22): all its logic lives in
-the `veltrix_cli` package, with no dependency on the web frontend or a future backend.
+For the CLI, the project owner chose a **standalone CLI** on 2026-12-22. All its logic lives in
+the `veltrix_cli` package, with no dependency on the web frontend or on a future backend.
 
 Consequences:
 
-- The CLI keeps its own layers: `domain` (targets, scope), `services` (investigations,
-  audit, doctor), `storage` (SQLAlchemy, Alembic), `plugins` (contract, discovery) and
-  `commands` (Typer). Commands never touch the database directly.
-- If a FastAPI backend is built later, its collection logic will have to be shared with this
-  package, for example by moving `domain`, `services` and `plugins` into a library both use.
-  Until then, nothing is duplicated, because the web side has no collection engine.
+- The CLI keeps its own layers, and commands never touch the database directly:
+
+  | Layer | Contents |
+  |---|---|
+  | `domain` | targets, scope |
+  | `services` | investigations, collection, observations, audit, doctor |
+  | `storage` | SQLAlchemy, Alembic |
+  | `plugins` | contract, discovery, built-in plugins |
+  | `net` | guarded network clients |
+  | `commands` | Typer |
+
+- If a FastAPI backend is built later, it will have to share this logic with this package,
+  for example by moving `domain`, `services`, `plugins` and `net` into a library both use.
+  Until then nothing is duplicated, because the web side has no collection engine.
 
 ## Installation
 
@@ -35,53 +50,115 @@ uv sync                 # creates .venv with the pinned versions of uv.lock
 uv run veltrix --help
 ```
 
-To install the `veltrix` command for your user:
+To install the `veltrix` command for your user, from the repository root:
 
 ```sh
 uv tool install ./cli
 veltrix doctor
 ```
 
+## Console and banner
+
+`veltrix` run alone in a terminal opens the **interactive console**, in the spirit of
+msfconsole. It first prints the start-up banner:
+
+- an ASCII-art logo, drawn with pyfiglet in a random font at each start, in a yellow gradient;
+- a block of real figures: version, enabled plugins, available modules, active investigations;
+- a tip.
+
+When a figure cannot be read, the banner shows `?` rather than an invented value.
+
+```text
+veltrix > use INV-0001
+veltrix (INV-0001) > collect
+veltrix (INV-0001) > observations list --type email.
+veltrix (INV-0001) > back
+veltrix > exit
+```
+
+| Console command | Effect |
+|---|---|
+| `use INV-0001` | Select an investigation. `collect`, `observations list`, `runs list`, `investigation show` and `investigation close` then use it. |
+| `back` | Clear the selection. |
+| `banner` | Show the banner again. |
+| `clear` | Clear the screen. |
+| `help`, `?` | Help of the console. `--help` lists every command. |
+| `exit`, `quit`, Ctrl+D | Leave the console. |
+
+Any other line runs as a `veltrix` command, for example `--json investigation list`.
+
+- **History.** It is kept in the data directory, readable by you only, because it can name
+  targets.
+- **When the console opens.** It needs a terminal. In a pipe or a script, `veltrix` alone
+  prints the help instead. `VELTRIX_NO_CONSOLE=1` disables it.
+- **Showing the banner again.** `veltrix banner` prints it, but never in JSON or quiet mode.
+
+## Languages
+
+The help, the table headers and the messages of the commands exist in **English and French**.
+The language is chosen in this order:
+
+1. `--lang en` or `--lang fr`;
+2. the `VELTRIX_LANG` variable;
+3. the `language` setting of the profile (`veltrix config set language fr`);
+4. the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`).
+
+Some texts stay in English:
+
+- the validation errors raised by the domain layer, for example "outside the authorized scope";
+- a few usage errors printed by Typer itself, for example "No such option".
+
 ## Commands
 
 | Command | What it does |
 |---|---|
+| `veltrix` | Opens the console (in a terminal). |
 | `veltrix version` | Version of the CLI and of Python. |
-| `veltrix doctor [--network]` | Checks Python, the configuration (and its permissions), the data directory, the database schema and the plugins. `--network` also resolves `example.org` through your resolver. |
-| `veltrix config show \| path \| init [--force] \| get KEY \| set KEY VALUE` | Settings of the active profile. Secrets are always masked. |
-| `veltrix config secret set NAME [--stdin] \| list \| remove NAME` | API keys and other secrets. |
-| `veltrix config profile list \| use NAME [--create]` | Named profiles, for example one per engagement or team. |
+| `veltrix doctor [--network]` | Checks Python, the configuration and its permissions, the data directory, the database schema and the plugins. |
 | `veltrix investigation create \| list \| show \| close \| delete` | Investigations and their authorized scope. |
-| `veltrix audit list [--limit N] [--action A] [--ref INV-0001]` | Local audit trail, newest first. |
-| `veltrix plugins list \| info \| enable \| disable` | Installed plugins, and those that failed to load. |
+| `veltrix collect [REF] [-t TARGET] [-m MODULE] [-p PLUGIN]` | Passive collection inside the scope. |
+| `veltrix observations list [REF] [--target] [--type] [--limit]` | Observed facts with their source. |
+| `veltrix runs list [REF]` | History of collection runs, failures included. |
 | `veltrix modules list \| info` | The 12 intelligence domains and the plugins that provide them. |
+| `veltrix plugins list \| info \| check \| enable \| disable` | Installed plugins. `check` runs their health check and can contact their sources. |
+| `veltrix audit list [--limit N] [--action A] [--ref INV-0001]` | Local audit trail, newest first. |
+| `veltrix config show \| path \| init \| get \| set` | Settings of the active profile. Secrets are masked. |
+| `veltrix config secret set NAME [--stdin] \| list \| remove` | API keys and other secrets. |
+| `veltrix config profile list \| use NAME [--create]` | Named profiles. |
 | `veltrix db status \| upgrade` | Schema revision of the local database. |
+| `veltrix banner` / `veltrix console` | Banner, console. |
 
-Global options, placed before the command:
+Where a command takes `REF`, it accepts `INV-0001` or `1`. When it is omitted, the command uses
+the investigation selected with `use`, read from `VELTRIX_INVESTIGATION`.
+
+Global options go before the command:
 
 | Option | Effect |
 |---|---|
 | `--json` or `-o json` | JSON on stdout. |
 | `-q`, `--quiet` | Only data and errors. |
-| `-v`, `--verbose` | More details on stderr. |
+| `-v`, `--verbose` | More details on stderr, for example the progress of `collect`. |
 | `--debug` | Debug logs (JSON on stderr) and full tracebacks. |
 | `-c`, `--config FILE` | Another configuration file. |
 | `-P`, `--profile NAME` | Another profile for this run. |
 | `--no-color` | No colours. |
+| `--lang en\|fr` | Language of the help and messages. |
 
-Data goes to **stdout** and messages go to **stderr**, so `veltrix --json investigation list | jq`
+Data goes to **stdout** and messages go to **stderr**, so `veltrix --json observations list 1 | jq`
 always receives valid JSON. In JSON mode, errors are also JSON, on stderr:
 `{"error": "...", "hint": "..."}`.
 
-### Investigations and scope
+## Investigations and scope
 
 Each investigation records its authorized scope:
 
-- an **owner**, the person accountable for the scope (default: your system user);
-- a **purpose**, at least 10 characters (mandate, ticket, engagement);
+- an **owner**, the person accountable for it;
+- a **purpose** of at least 10 characters;
 - **targets**;
-- an **expiry date**, at most one year ahead (default: 30 days);
+- an **expiry date**, at most one year ahead;
 - the **methods**.
+
+Only `passive` exists as a method.
 
 ```sh
 veltrix investigation create \
@@ -91,28 +168,126 @@ veltrix investigation create \
   --expires 30d
 ```
 
-- **Targets** are written `type:value` or as a value whose type is detected. Accepted types are
-  `domain` (wildcards like `*.example.org` cover subdomains), `ip`, `cidr`, `email`, `url` and
-  `username`.
-- **Refused targets.** The CLI refuses private, loopback, link-local, multicast and reserved
-  addresses, internal names (`.local`, `.internal`, `.corp`…), ranges wider than `/16` (IPv4)
-  or `/32` (IPv6), and URLs that carry credentials.
-- **Methods.** Only `passive` exists. Active methods are refused until an explicit,
-  documented authorization mechanism exists.
-- **Expiry.** It accepts `12h`, `30d` or `2w`, a date (`2027-01-31`, end of that day UTC) or an
-  ISO date-time.
-- **Status.** An investigation is `active`, `closed` or `expired`; `expired` is computed from
-  the expiry date.
-- **Deletion.** `delete` asks for confirmation in a terminal and requires `--yes` in scripts.
+- **Target types.** `domain` (a wildcard like `*.example.org` covers subdomains), `ip`, `cidr`,
+  `email`, `url` and `username`.
+- **Refused targets.** Private, loopback, link-local, multicast and reserved addresses;
+  internal names (`.local`, `.internal`, `.corp`…); ranges wider than `/16` (IPv4) or `/32`
+  (IPv6); URLs carrying credentials.
+- **Status.** An investigation is `active`, `closed` or `expired`. Only an active one
+  authorizes collection.
+- **References.** They are never reused. After `INV-0001` is deleted, the next investigation is
+  `INV-0002`, so the audit trail never mixes two investigations.
+- **Deletion.** `delete` removes the scope, the runs and the observations. It asks for
+  confirmation in a terminal and requires `--yes` in scripts.
 
-In a terminal, `create` asks for the missing values. In a script, missing values are an error,
-never a silent default.
+## Collection
 
-### Audit trail
+```sh
+veltrix collect INV-0001                         # every concrete target of the scope
+veltrix collect INV-0001 -t www.example.net      # one target, covered by *.example.net
+veltrix collect INV-0001 -m email                # only the plugins of one module
+veltrix -v collect INV-0001 -p dns-records       # one plugin, with progress
+```
 
-Every creation, closure and deletion writes an append-only event to the local database: time,
-system user, action, reference and result. The event keeps the **number and kinds** of targets,
-**never their values**, so the trail can be shared without revealing the scope.
+1. **The investigation must be active.**
+2. **Each target must be inside its scope.**
+   - Without `--target`, the command uses every concrete target of the scope.
+   - Wildcards (`*.example.net`) and ranges (`203.0.113.0/24`) authorize names and addresses
+     but are not collected themselves, so nothing is enumerated or scanned. Give a concrete
+     name or address inside them with `--target`.
+   - Every refusal is written to the audit trail with a reason code (`outside_scope`,
+     `not_collectable`, `inactive`), never with the refused value.
+3. **Each enabled plugin that supports the target type runs once per target.**
+   - A failing plugin does not stop the others. The failure is stored on its run, visible in
+     `runs list`.
+   - The command then exits with code **8**.
+4. **Plugin output is treated as untrusted** and checked before it is stored:
+   - the type and source name must be valid;
+   - terminal escape sequences and control characters are removed;
+   - values are cut to 4,000 characters, at most 500 observations are kept per run;
+   - a source URL is kept only if it uses `https`, and a confidence only if it lies between 0
+     and 1.
+5. **An observation seen again is not duplicated.** Its `last_seen_at` and `valid_until` move.
+6. **One audit event per collection** records the number of runs, failures and observations,
+   the plugins and the target kinds, without the target values.
+
+### Built-in plugins
+
+| Plugin | Module | Targets | What it records |
+|---|---|---|---|
+| `dns-records` | domain | domain | A, AAAA, CNAME, MX, NS, TXT, CAA, SOA records, or `dns.nxdomain` |
+| `rdap-domain` | domain | domain | Registrar, creation, expiry, update, statuses, name servers, DNSSEC |
+| `reverse-dns` | ip | ip | PTR name |
+| `rdap-ip` | ip | ip | Network name, handle, type, range, country, dates, statuses |
+| `email-auth` | email | email, domain | MX, SPF and DMARC of the domain; `absent` when there is none |
+
+- **DNS** goes through the system resolver configuration. No mail server is contacted: there
+  is no SMTP probing.
+- **RDAP** servers are found through the official IANA bootstrap files
+  (`https://data.iana.org/rdap/`). Each plugin caches these files for 24 hours in its own
+  private directory.
+- **Personal data.** RDAP contact entities (registrants, administrative and technical contacts)
+  are **not kept**: they can be personal data and are not needed to describe a domain or a
+  network. The registrar, an organization, is kept.
+- **Analyst data.** The address of your DNS resolver is not stored in the observations either:
+  it describes the analyst, not the target.
+
+None of these plugins needs an API key.
+
+### Observations
+
+Each observation is an **observed fact**. It is never an inference, and in JSON it carries
+`"kind": "observed_fact"`. It has the following fields:
+
+| Field | Content |
+|---|---|
+| entity | the target, e.g. `domain:example.org` |
+| `type` | e.g. `dns.mx`, `rdap.registrar`, `email.dmarc` |
+| `value` | the observed value |
+| `source`, `source_url` | where it was read; `source_url` is the RDAP URL |
+| plugin | the plugin that produced it |
+| method | always `passive` |
+| `confidence`, `confidence_reason` | a coarse level with its reason |
+| verification | `unverified` |
+| `first_seen_at`, `last_seen_at` | when it was first and last seen |
+| `valid_until` | from the DNS TTL; seven days for RDAP |
+
+The confidence is a coarse level, never a certainty: high is 0.9, medium 0.6, low 0.3. For
+example, a DNS answer is "high", with the reason that answers can differ between resolvers and
+over time. An *absence* of SPF or DMARC is "medium", because it can be transient.
+
+### Network policy
+
+Plugins never open connections themselves. They receive guarded clients.
+
+**HTTP:**
+
+- `https` only, on port 443, without credentials in the URL;
+- the host must resolve only to **public** addresses; each redirect is checked again, with 3
+  redirects at most;
+- responses are limited to 2 MB and bounded by `network.timeout_seconds`;
+- at least one second between two requests to the same host;
+- proxy settings from the environment are ignored;
+- the User-Agent is `network.user_agent`.
+
+**DNS:** the system resolver, with the same timeout.
+
+> **Limitations:**
+>
+> - The address check happens before each request, but the HTTP library resolves the name
+>   again, so DNS rebinding is reduced but not fully excluded.
+> - Plugins run in-process with your rights. Install only plugins you trust.
+
+## Audit trail
+
+The following actions write an append-only event to the local database:
+
+- each creation, closure and deletion of an investigation;
+- each collection;
+- each refused collection.
+
+An event holds the time, system user, action, reference, result and details. The details keep
+counts and kinds, never target values, so the trail can be shared without revealing the scope.
 
 ## Configuration
 
@@ -128,6 +303,7 @@ fails if the file holds secrets and other users can read it.
 | Key | Values | Default |
 |---|---|---|
 | `output` | `table`, `json` | `table` |
+| `language` | `auto`, `en`, `fr` | `auto` |
 | `color` | `auto`, `always`, `never` | `auto` |
 | `log_level` | `debug`, `info`, `warning`, `error` | `warning` |
 | `database_url` | `sqlite:///…` or `postgresql://…` (empty to reset) | local SQLite |
@@ -141,6 +317,9 @@ Environment variables:
 | `VELTRIX_CONFIG` | Path of the configuration file. |
 | `VELTRIX_CONFIG_DIR`, `VELTRIX_DATA_DIR` | Configuration and data directories. |
 | `VELTRIX_PROFILE` | Active profile. |
+| `VELTRIX_LANG` | Language: `en` or `fr`. |
+| `VELTRIX_INVESTIGATION` | Default investigation of the commands that take one. |
+| `VELTRIX_NO_CONSOLE` | `1` to print the help instead of opening the console. |
 | `VELTRIX_OUTPUT`, `VELTRIX_COLOR`, `VELTRIX_LOG_LEVEL`, `VELTRIX_DATABASE_URL` | Override the matching setting. |
 | `VELTRIX_SECRET_<NAME>` | Secret `<name>`. It takes precedence over the file and is never written to disk. |
 
@@ -152,51 +331,52 @@ printf '%s' "$KEY" | veltrix config secret set shodan_api_key --stdin
 VELTRIX_SECRET_SHODAN_API_KEY=... veltrix ...    # CI: environment only, nothing on disk
 ```
 
-Rules:
-
-- A secret is never accepted as a command-line argument, because arguments show up in the
-  shell history and in the process list.
-- A secret is never printed: `config show` and `secret list` display `********`.
-- In the file, secrets are stored **in clear text**, protected only by the 0600 permissions. On
-  a shared or untrusted machine, use the environment variables instead.
-- Encryption, or the system keyring, is planned and not implemented.
-
-No collection plugin exists yet, so no API key is needed today. Each future plugin will document
-the key it requires (`required_configuration`) and how to obtain it.
+- **Never as an argument.** A secret is never accepted on the command line, because arguments
+  show up in the shell history and in the process list.
+- **Never printed.** `config show` and `secret list` display `********`.
+- **Only to the plugins that ask.** A plugin receives only the secrets it declares in
+  `required_configuration`.
+- **Clear text in the file.** Secrets are protected by the 0600 permissions, not encrypted. On
+  a shared machine, use the environment variables instead.
 
 ## Plugins
 
 A plugin is a Python package that declares an entry point in the `veltrix.plugins` group and
-subclasses `veltrix_cli.plugins.base.Plugin`. The contract has two parts.
-
-**Attributes:**
-
-- `name`, `version`, `description`, `author`;
-- `module`: one of the 12 domains;
-- `supported_targets`;
-- `required_configuration`: the secret names the plugin needs.
-
-**Methods:**
-
-- `validate(target, context)`;
-- `execute(target, context)`, which returns `Observation`s carrying their source, source URL,
-  method, collection time and confidence;
-- `health_check(context)`.
+subclasses `veltrix_cli.plugins.base.Plugin`. The built-in plugins are declared exactly the same
+way.
 
 ```toml
 [project.entry-points."veltrix.plugins"]
 my-plugin = "my_package.plugin:MyPlugin"
 ```
 
-Discovery behaves as follows:
+**Attributes:**
 
-- A plugin that fails to import, or does not respect the contract, is reported by
-  `plugins list` and `doctor`; it does not stop the CLI.
-- A disabled plugin stays installed but does not provide its module.
+| Attribute | Content |
+|---|---|
+| `name`, `version`, `description`, `author` | identity of the plugin |
+| `module` | one of the 12 domains |
+| `supported_targets` | target types it accepts |
+| `required_configuration` | secret names it needs |
 
-> **Limitation:** the plugin contract and discovery exist, but no command executes a plugin
-> yet. Collection, observations and evidence arrive in the next batch. Plugins will run
-> in-process with the user's rights, so install only plugins you trust.
+**Methods:**
+
+| Method | Role |
+|---|---|
+| `validate(target, context)` | refuse a target or configuration it cannot use |
+| `execute(target, context)` | return `Observation`s, each with its source, source URL, collection time, confidence, confidence reason and validity |
+| `health_check(context)` | tell whether it can work now |
+
+**`PluginContext`** gives the plugin:
+
+- its secrets, and only those it declared;
+- the timeout and the User-Agent;
+- the guarded `http` and `dns` clients;
+- a private `cache_dir`.
+
+A plugin that fails to import, or does not respect the contract, is reported by `plugins list`
+and `doctor`; the CLI keeps working. A disabled plugin stays installed but no longer provides its
+module.
 
 ## Exit codes
 
@@ -207,19 +387,21 @@ Discovery behaves as follows:
 | 2 | Wrong command line |
 | 3 | Invalid configuration |
 | 4 | Object not found |
-| 5 | Invalid value (target, scope, setting, missing confirmation) |
+| 5 | Invalid value or refused action (target, scope, setting, missing confirmation) |
 | 6 | Database error |
-| 7 | `doctor` found a failing check |
+| 7 | `doctor` or `plugins check` found a failing check |
+| 8 | `collect` ran, but at least one plugin run failed |
 | 130 | Interrupted (Ctrl+C) |
 
 ## Data
 
-- The SQLite database is `veltrix.db` in the data directory, for example
-  `~/.local/share/veltrix/veltrix.db` on Linux. It is owner-only (0600).
-- The schema is migrated automatically on first use, or explicitly with `veltrix db upgrade`.
-  `veltrix db status` shows the revision.
-- `postgresql://` URLs are accepted by the configuration, but the PostgreSQL driver is not a
-  dependency yet, so they fail with a clear error.
+- **Database.** SQLite, in `veltrix.db` in the data directory, for example
+  `~/.local/share/veltrix/veltrix.db` on Linux. It is owner-only (0600), and so are the cache
+  directories (0700).
+- **Schema.** It is migrated automatically on first use, or with `veltrix db upgrade`.
+  Revision `0002` adds the runs and the observations.
+- **PostgreSQL.** `postgresql://` URLs are accepted by the configuration, but the PostgreSQL
+  driver is not a dependency yet.
 
 ## Development
 
@@ -232,14 +414,26 @@ uv run mypy src tests             # strict
 uv run bandit -c pyproject.toml -r src
 ```
 
-The tests run each command against temporary configuration and data directories, so they never
-touch your own files. They use only reserved example values: `example.org`/`.net` (RFC 2606),
-`203.0.113.0/24` and `2001:db8::/32` (RFC 5737 and RFC 3849).
+The tests never touch your own files or the network:
+
+- each command runs against temporary configuration and data directories;
+- DNS and HTTP are replaced by in-memory doubles, and the network guard is tested with
+  `httpx.MockTransport`;
+- the values are reserved examples only: `example.org` and `example.net` (RFC 2606),
+  `192.0.2.0/24`, `198.51.100.0/24` and `203.0.113.0/24` (RFC 5737), `2001:db8::/32` (RFC 3849).
+
+A test also checks that every translatable text has its French version, with the same
+placeholders.
 
 ## Limitations of this version
 
-- No collection module: nothing is collected, enriched or correlated yet.
-- No observations, evidence or reports yet.
-- No connected mode (API) and no workers: the CLI is standalone and runs locally.
-- Secrets in the configuration file are protected by file permissions, not encrypted.
-- No PostgreSQL driver installed.
+- **Collection coverage.** Only domains, IPs and email addresses. There are no modules yet for
+  people, social networks, images, documents, threats, technologies or geography.
+- **Not implemented yet:**
+  - correlation of entities, the relationship graph, evidence and reports;
+  - a connected mode (API) and workers: everything runs locally and in sequence.
+- **Language.** Validation errors are still in English when the language is French.
+- **Secrets.** In the configuration file they are protected by file permissions, not
+  encrypted.
+- **Network.** DNS rebinding is reduced but not fully excluded (see the network policy).
+- **PostgreSQL.** No driver is installed.

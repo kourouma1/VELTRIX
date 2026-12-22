@@ -1,6 +1,6 @@
 [project]
 name = "veltrix-osint-cli"
-version = "0.1.0"
+version = "0.2.0"
 description = "VELTRIX OSINT command-line interface: passive, authorized open-source intelligence."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -14,13 +14,20 @@ dependencies = [
   "SQLAlchemy>=2.0.36,<2.1",
   "alembic>=1.14,<2",
   "platformdirs>=4.3,<5",
+  "pyfiglet>=1.0,<2",
+  "dnspython>=2.7,<3",
+  "httpx>=0.28,<1",
 ]
 
 [project.scripts]
-veltrix = "veltrix_cli.app:main"
+veltrix = "veltrix_cli.launcher:main"
 
 [project.entry-points."veltrix.plugins"]
-# Collection plugins register here (none in the foundation batch).
+dns-records = "veltrix_cli.plugins.builtin.dns_records:DnsRecordsPlugin"
+rdap-domain = "veltrix_cli.plugins.builtin.rdap:RdapDomainPlugin"
+reverse-dns = "veltrix_cli.plugins.builtin.reverse_dns:ReverseDnsPlugin"
+rdap-ip = "veltrix_cli.plugins.builtin.rdap:RdapIpPlugin"
+email-auth = "veltrix_cli.plugins.builtin.email_auth:EmailAuthPlugin"
 
 [dependency-groups]
 dev = [
@@ -51,6 +58,7 @@ ignore = ["PLR0913", "PLR0917", "PLR2004"]  # Typer commands take one parameter 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004"]
 "src/veltrix_cli/storage/migrations/**" = ["E501"]
+"src/veltrix_cli/i18n_fr.py" = ["E501"]  # a catalogue of sentences, one per line
 
 [tool.mypy]
 python_version = "3.12"

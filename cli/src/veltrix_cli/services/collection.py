@@ -1,0 +1,291 @@
+"""Passive collection: run the enabled plugins on targets inside an investigation's scope.
+
+Plugin output is untrusted: every observation is checked and cleaned before it is stored.
+Network calls happen outside database transactions; each run is stored as soon as it ends.
+"""
+
+import logging
+import re
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from veltrix_cli.domain.scope import Scope
+from veltrix_cli.domain.targets import Target, TargetType, parse_target
+from veltrix_cli.errors import ValidationError, VeltrixError
+from veltrix_cli.plugins.base import Observation, PluginContext
+from veltrix_cli.plugins.registry import PluginInfo
+from veltrix_cli.sanitize import clean_text
+from veltrix_cli.services import audit, investigations
+from veltrix_cli.storage.database import Database
+from veltrix_cli.storage.models import CollectionRunRow, InvestigationRow, ObservationRow
+
+log = logging.getLogger("veltrix.collection")
+MAX_OBSERVATIONS_PER_RUN = 500
+_TYPE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
+_SOURCE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,99}$")
+
+
+@dataclass(frozen=True)
+class RunResult:
+    plugin: str
+    target: str
+    status: str  # success | failed
+    observations: int
+    new: int
+    error: str | None
+    duration_ms: int
+
+    def as_dict(self) -> dict[str, object]:
+        return self.__dict__.copy()
+
+
+@dataclass(frozen=True)
+class CollectionReport:
+    ref: str
+    runs: list[RunResult] = field(default_factory=list)
+
+    @property
+    def failed(self) -> int:
+        return sum(1 for r in self.runs if r.status == "failed")
+
+    def as_dict(self) -> dict[str, object]:
+        return {
+            "investigation": self.ref,
+            "runs": [r.as_dict() for r in self.runs],
+            "observations": sum(r.observations for r in self.runs),
+            "new": sum(r.new for r in self.runs),
+            "failed": self.failed,
+        }
+
+
+ContextFactory = Callable[[PluginInfo], PluginContext]
+ResultCallback = Callable[[RunResult], None]
+
+
+class CollectionRefused(ValidationError):
+    """A collection the scope does not authorize. `code` goes to the audit trail, never the target."""
+
+    def __init__(self, message: str, code: str, *, hint: str | None = None) -> None:
+        super().__init__(message, hint=hint)
+        self.code = code
+
+
+def _scope(item: investigations.Investigation) -> Scope:
+    return Scope(owner=item.owner, purpose=item.purpose, expires_at=item.expires_at, targets=item.targets)
+
+
+def collectable(target: Target) -> bool:
+    return target.type is not TargetType.CIDR and not target.value.startswith("*.")
+
+
+def _chosen_targets(item: investigations.Investigation, targets: Sequence[str]) -> list[Target]:
+    if not targets:
+        return [t for t in item.targets if collectable(t)]
+    scope = _scope(item)
+    chosen = []
+    for text in targets:
+        target = parse_target(text)
+        if not collectable(target):
+            raise CollectionRefused(
+                f"{target} cannot be collected", "not_collectable", hint="Give a concrete domain, IP or email."
+            )
+        if not scope.allows(target):
+            raise CollectionRefused(f"{target} is outside the authorized scope of {item.ref}", "outside_scope")
+        chosen.append(target)
+    return chosen
+
+
+def plan(
+    item: investigations.Investigation,
+    plugins: Sequence[PluginInfo],
+    *,
+    targets: Sequence[str] = (),
+    modules: Sequence[str] = (),
+    names: Sequence[str] = (),
+) -> list[tuple[PluginInfo, Target]]:
+    """Pairs (plugin, target) to run. Refuses targets outside the scope and unknown filters."""
+    if item.status != "active":
+        raise CollectionRefused(f"{item.ref} is {item.status}: its scope authorizes no collection", "inactive")
+    chosen = _chosen_targets(item, targets)
+    enabled = [p for p in plugins if p.enabled and p.plugin_class is not None]
+    known_modules = {p.module for p in plugins}
+    known_names = {p.name for p in plugins}
+    for module in modules:
+        if module not in known_modules:
+            raise ValidationError(f"no installed plugin provides the module '{module}'")
+    for name in names:
+        if name not in known_names:
+            raise ValidationError(f"no installed plugin named '{name}'")
+    if modules:
+        enabled = [p for p in enabled if p.module in modules]
+    if names:
+        enabled = [p for p in enabled if p.name in names]
+    pairs = [(p, t) for t in dict.fromkeys(chosen) for p in enabled if t.type.value in p.supported_targets]
+    if not pairs:
+        raise ValidationError("no enabled plugin supports these targets", hint="See `veltrix plugins list`.")
+    return pairs
+
+
+def _checked(raw: object, plugin: str) -> Observation:
+    """Validate one plugin output item; raise ValueError when it cannot be trusted at all."""
+    if not isinstance(raw, Observation):
+        raise ValueError("not an Observation")
+    if not _TYPE.match(raw.type) or not _SOURCE.match(raw.source):
+        raise ValueError(f"invalid type or source name from {plugin}")
+    if raw.collected_at.tzinfo is None:
+        raise ValueError("naive collection time")
+    url = clean_text(raw.source_url, limit=2048) if raw.source_url else None
+    if url is not None and not url.startswith("https://"):
+        url = None
+    confidence = raw.confidence if raw.confidence is None or 0.0 <= raw.confidence <= 1.0 else None
+    value = clean_text(raw.value)
+    if not value:
+        raise ValueError("empty value")
+    return Observation(
+        type=raw.type,
+        value=value,
+        source=raw.source,
+        source_url=url,
+        collected_at=raw.collected_at,
+        method="passive",
+        confidence=confidence,
+        confidence_reason=clean_text(raw.confidence_reason, limit=500) if raw.confidence_reason else None,
+        valid_until=raw.valid_until if raw.valid_until is None or raw.valid_until.tzinfo else None,
+        extra={str(k)[:64]: v for k, v in raw.extra.items() if isinstance(v, str | int | float | bool | list | None)},
+    )
+
+
+def _store(
+    session: Session, investigation_id: str, run: CollectionRunRow, target: Target, observations: list[Observation]
+) -> int:
+    session.add(run)
+    session.flush()
+    new = 0
+    for obs in observations:
+        existing = session.scalar(
+            select(ObservationRow).where(
+                ObservationRow.investigation_id == investigation_id,
+                ObservationRow.plugin == run.plugin,
+                ObservationRow.entity_type == target.type.value,
+                ObservationRow.entity_value == target.value,
+                ObservationRow.type == obs.type,
+                ObservationRow.value == obs.value,
+            )
+        )
+        if existing is not None:
+            existing.last_seen_at = obs.collected_at
+            existing.valid_until = obs.valid_until
+            existing.run_id = run.id
+            continue
+        new += 1
+        session.add(
+            ObservationRow(
+                investigation_id=investigation_id,
+                run_id=run.id,
+                entity_type=target.type.value,
+                entity_value=target.value,
+                type=obs.type,
+                value=obs.value,
+                source=obs.source,
+                source_url=obs.source_url,
+                plugin=run.plugin,
+                method=obs.method,
+                confidence=obs.confidence,
+                confidence_reason=obs.confidence_reason,
+                first_seen_at=obs.collected_at,
+                last_seen_at=obs.collected_at,
+                valid_until=obs.valid_until,
+                extra=obs.extra,
+            )
+        )
+    return new
+
+
+def _run_one(info: PluginInfo, target: Target, context: PluginContext) -> tuple[list[Observation], str | None]:
+    if info.plugin_class is None:  # filtered out by plan(); kept for safety
+        return [], "plugin class not loaded"
+    plugin = info.plugin_class()
+    try:
+        plugin.validate(target, context)
+        raw = plugin.execute(target, context)
+    except VeltrixError as exc:
+        return [], exc.message
+    except Exception as exc:  # a plugin can fail in any way; the run records it
+        log.debug("plugin %s failed", info.name, exc_info=True)
+        return [], f"plugin error ({exc.__class__.__name__})"
+    kept: list[Observation] = []
+    for item in list(raw)[:MAX_OBSERVATIONS_PER_RUN]:
+        try:
+            kept.append(_checked(item, info.name))
+        except ValueError as exc:
+            log.warning("observation from %s dropped: %s", info.name, exc)
+    return kept, None
+
+
+def run(
+    database: Database,
+    ref: str,
+    pairs: list[tuple[PluginInfo, Target]],
+    context_for: ContextFactory,
+    on_result: ResultCallback | None = None,
+) -> CollectionReport:
+    with database.session() as session:
+        row = session.scalar(select(InvestigationRow).where(InvestigationRow.number == investigations.parse_ref(ref)))
+        if row is None:
+            raise ValidationError(f"{ref} disappeared")
+        investigation_id, inv_ref = row.id, row.ref
+    report = CollectionReport(inv_ref)
+    for info, target in pairs:
+        started = datetime.now(UTC)
+        clock = time.monotonic()
+        observations, error = _run_one(info, target, context_for(info))
+        duration = int((time.monotonic() - clock) * 1000)
+        run_row = CollectionRunRow(
+            investigation_id=investigation_id,
+            plugin=info.name,
+            plugin_version=info.version,
+            target_type=target.type.value,
+            target_value=target.value,
+            started_at=started,
+            finished_at=datetime.now(UTC),
+            status="failed" if error else "success",
+            error=clean_text(error, limit=500) if error else None,
+            observation_count=len(observations),
+        )
+        with database.session() as session:
+            new = _store(session, investigation_id, run_row, target, observations)
+        result = RunResult(info.name, str(target), run_row.status, len(observations), new, run_row.error, duration)
+        report.runs.append(result)
+        if on_result is not None:
+            on_result(result)
+    with database.session() as session:
+        audit.record(
+            session,
+            "collection.run",
+            object_ref=inv_ref,
+            result="success" if report.failed == 0 else "partial",
+            details={
+                "runs": len(report.runs),
+                "failed": report.failed,
+                "observations": sum(r.observations for r in report.runs),
+                "plugins": sorted({info.name for info, _ in pairs}),
+                "kinds": sorted({t.type.value for _, t in pairs}),
+            },
+        )
+    return report
+
+
+def record_refusal(database: Database, ref: str, code: str) -> None:
+    """Keep a trace of a refused collection (target outside scope, inactive investigation)."""
+    with database.session() as session:
+        audit.record(session, "collection.refused", object_ref=ref, result="refused", details={"reason": code})
+
+
+def cache_dir(base: Path, plugin: str) -> Path:
+    return base / "cache" / re.sub(r"[^a-z0-9_.-]", "_", plugin.lower())

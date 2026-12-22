@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 OutputFormat = Literal["table", "json"]
 ColorMode = Literal["auto", "always", "never"]
 LogLevel = Literal["debug", "info", "warning", "error"]
+Language = Literal["auto", "en", "fr"]
 SecretName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{1,63}$")]
 ProfileName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 
@@ -30,6 +31,7 @@ class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     output: OutputFormat = "table"
+    language: Language = "auto"
     color: ColorMode = "auto"
     log_level: LogLevel = "warning"
     database_url: str | None = None
@@ -55,6 +57,7 @@ class ConfigFile(BaseModel):
 # Keys `config set` may change, with dotted paths inside the active profile.
 SETTABLE_KEYS: tuple[str, ...] = (
     "output",
+    "language",
     "color",
     "log_level",
     "database_url",

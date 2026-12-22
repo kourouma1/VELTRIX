@@ -28,3 +28,7 @@ class ValidationError(VeltrixError):
 
 class StorageError(VeltrixError):
     exit_code = ExitCode.STORAGE
+
+
+class NetworkError(VeltrixError):
+    """A request was refused by the network policy or failed. Recorded on the run, never fatal to the CLI."""

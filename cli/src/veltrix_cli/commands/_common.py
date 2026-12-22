@@ -59,3 +59,12 @@ def ask(value: str | None, label: str, *, default: str | None = None) -> str:
     if not interactive():
         raise ValidationError(f"missing value: {label}", hint="Pass it as an option in non-interactive use.")
     return str(typer.prompt(label, default=default))
+
+
+def require_ref(ref: str | None) -> str:
+    """Investigation given as argument, or selected with `use` in the console (VELTRIX_INVESTIGATION)."""
+    if ref:
+        return ref
+    raise ValidationError(
+        "no investigation given", hint="Pass INV-0001, set VELTRIX_INVESTIGATION, or `use INV-0001` in the console."
+    )

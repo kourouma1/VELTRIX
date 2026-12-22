@@ -24,8 +24,8 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La CLI fournit aujourd'hui son socle (configuration, investigations, audit, plugins) : **aucun module de collecte
-> n'est encore branché**.
+> La version 0.2.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC).
+> La corrélation, les preuves et les rapports ne sont pas encore implémentés.
 
 ## Sommaire
 
@@ -66,42 +66,65 @@ menaces, technologies, géographie, relations et rapports.
 |---|---|
 | **Socle** | 🟢 Configuration et profils, secrets, sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
 | **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthode passive), liste, clôture, suppression. |
-| **Journal d'audit** | 🟢 Chaque création, clôture et suppression est enregistrée dans la base locale. |
-| **Plugins** | 🟡 Contrat et détection automatique en place ; aucun plugin de collecte livré, aucune commande ne les exécute encore. |
-| **Modules de collecte** | ⚪ Domaine, IP, e-mail… pas encore implémentés. |
-| **Observations, preuves, rapports** | ⚪ Pas commencés. |
+| **Collecte passive** | 🟢 Cinq plugins intégrés : DNS, RDAP domaine, DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC). |
+| **Observations** | 🟢 Faits observés avec source, date, validité et niveau de confiance justifié ; historique des exécutions. |
+| **Journal d'audit** | 🟢 Investigations, collectes et collectes refusées, sans jamais enregistrer la valeur des cibles. |
+| **Console et bannière** | 🟢 Console interactive façon msfconsole (`use INV-0001`, `collect`…), bannière ASCII aléatoire. |
+| **Langues** | 🟢 Aide et messages en anglais et en français (`--lang fr`). Les erreurs de validation restent en anglais. |
+| **Autres modules** | ⚪ Personnes, réseaux sociaux, images, documents, menaces, technologies, géographie : pas encore implémentés. |
+| **Corrélation, preuves, rapports** | ⚪ Pas commencés. |
 | **Mode connecté (API)** | ⚪ Pas commencé : la CLI fonctionne en local uniquement. |
 
 Légende : 🟢 opérationnel · 🟡 partiel ou en préversion · ⚪ pas commencé.
 
 ## Aperçu de la CLI
 
-La CLI fonctionne sans serveur, avec une base SQLite locale. Les données sortent sur stdout (tableau ou JSON) et les
-messages sur stderr, ce qui permet de l'enchaîner avec `jq` ou de l'utiliser en CI.
+Lancée seule dans un terminal, `veltrix` ouvre une **console interactive** inspirée de msfconsole. Elle affiche d'abord
+une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au hasard, en dégradé jaune, suivi de vrais
+chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-veltrix doctor                             # vérifie l'installation
-veltrix config secret set shodan_api_key   # secret saisi sans écho, jamais affiché
+       =[ veltrix v0.2.0 · VELTRIX OSINT                                 ]
++ -- --=[ 5 plugins · 3/12 modules disponibles                           ]
++ -- --=[ 1 investigation(s) active(s) · mode passif                     ]
++ -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
+
+veltrix > use INV-0001
+veltrix (INV-0001) > collect
+veltrix (INV-0001) > observations list --type email.
+```
+
+La même chose en commandes directes, pour les scripts et la CI :
+
+```text
 veltrix investigation create \
   --name "Audit example" \
   --purpose "Mission ENG-2026-014, autorisation écrite" \
-  --target domain:example.org --target 203.0.113.0/24 --expires 30d
-veltrix --json investigation list | jq
+  --target example.org --target '*.example.net' --target 203.0.113.0/24 --expires 30d
+veltrix collect INV-0001                      # toutes les cibles concrètes du périmètre
+veltrix collect INV-0001 -t www.example.net   # couverte par *.example.net
+veltrix --json observations list INV-0001 | jq
+veltrix runs list INV-0001                    # exécutions, échecs compris
 veltrix audit list
-veltrix modules list                       # les 12 domaines et leur état
+veltrix --lang fr --help                      # aide en français
 ```
+
+Les données sortent sur stdout (tableau ou JSON) et les messages sur stderr.
 
 | Commande | Rôle |
 |---|---|
-| `veltrix version` | Version de la CLI et de Python |
-| `veltrix doctor` | Diagnostic de l'installation |
-| `veltrix config …` | Réglages, profils et secrets |
+| `veltrix` | Console interactive (dans un terminal) |
+| `veltrix collect` | Collecte passive dans le périmètre autorisé |
+| `veltrix observations list` | Faits observés, avec leur source |
+| `veltrix runs list` | Historique des exécutions de collecte |
 | `veltrix investigation …` | Investigations et périmètre autorisé |
+| `veltrix plugins …` / `veltrix modules …` | Plugins (dont `check` pour tester les sources) et domaines de renseignement |
 | `veltrix audit list` | Journal d'audit |
-| `veltrix plugins …` / `veltrix modules …` | Plugins installés et domaines de renseignement |
-| `veltrix db status \| upgrade` | Schéma de la base locale |
+| `veltrix config …` | Réglages, langue, profils et secrets |
+| `veltrix doctor` / `veltrix db …` | Diagnostic, schéma de la base locale |
 
-Le détail des options, des codes de sortie et de la configuration est dans [`cli/README.md`](cli/README.md).
+Le détail des options, des plugins, de la politique réseau et des codes de sortie est dans
+[`cli/README.md`](cli/README.md).
 
 ## Structure du dépôt
 
@@ -150,8 +173,14 @@ uv run ruff check . && uv run mypy src tests && uv run bandit -c pyproject.toml 
 - **Secrets.** Aucune clé n'est écrite dans le code ni commitée. Dans la CLI, un secret passe par une saisie masquée,
   l'entrée standard ou une variable `VELTRIX_SECRET_*`. Il n'est jamais affiché et le fichier de configuration est
   lisible par son seul propriétaire (0600).
-- **Pas de résultats inventés.** Un module non implémenté est affiché comme tel ; la CLI n'affiche jamais de données
-  fabriquées.
+- **Pas de résultats inventés.** Un module non implémenté est affiché comme tel. Une source injoignable donne une
+  exécution « en échec » et le code de sortie 8, jamais de données fabriquées.
+- **Sorties de plugins non fiables.** Tout ce que renvoie une source est vérifié et nettoyé avant d'être stocké ou
+  affiché : séquences d'échappement du terminal, balisage, tailles, URL non HTTPS.
+- **Réseau encadré.** Les plugins n'ouvrent aucune connexion eux-mêmes. Le client HTTP n'accepte que le HTTPS vers des
+  adresses publiques, vérifie chaque redirection, borne la durée et la taille des réponses, et espace les requêtes.
+- **Minimisation.** Les contacts des titulaires de domaine (RDAP) ne sont pas conservés, ni l'adresse du résolveur DNS
+  de l'analyste.
 - **Données de test synthétiques.** Les tests n'utilisent que des valeurs réservées : `example.org` (RFC 2606),
   `203.0.113.0/24` (RFC 5737) et `2001:db8::/32` (RFC 3849).
 
@@ -172,10 +201,13 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Socle : configuration, profils, secrets, sortie JSON, codes de sortie, diagnostic
 - [x] Investigations avec périmètre autorisé et journal d'audit
 - [x] Contrat de plugin et détection automatique
-- [ ] Premiers modules passifs : domaine (DNS, RDAP), IP (DNS inverse, ASN), e-mail (MX, SPF, DMARC)
-- [ ] Observations avec provenance et niveau de confiance
+- [x] Premiers modules passifs : domaine (DNS, RDAP), IP (DNS inverse, RDAP), e-mail (MX, SPF, DMARC)
+- [x] Observations avec provenance, validité et niveau de confiance
+- [x] Console interactive, bannière et aide en français
+- [ ] Sous-domaines passifs (journaux de transparence des certificats) et certificats TLS
 - [ ] Preuves, corrélation des entités et graphe de relations
 - [ ] Rapports JSON, HTML et PDF
+- [ ] Erreurs de validation traduites en français
 - [ ] Chiffrement des secrets ou trousseau système
 - [ ] Mode connecté à l'API VELTRIX
 

@@ -11,7 +11,7 @@ from veltrix_cli.domain.scope import Method, Scope
 from veltrix_cli.domain.targets import Target, TargetType
 from veltrix_cli.errors import NotFoundError, ValidationError
 from veltrix_cli.services import audit
-from veltrix_cli.storage.models import InvestigationRow, ScopeTargetRow
+from veltrix_cli.storage.models import AuditEventRow, InvestigationRow, ScopeTargetRow
 
 _REF = re.compile(r"^(?:INV-)?(\d{1,6})$", re.IGNORECASE)
 
@@ -86,6 +86,16 @@ def _get(session: Session, ref: str) -> InvestigationRow:
     return row
 
 
+def _next_number(session: Session) -> int:
+    """Next reference. A deleted investigation's reference is never given again: the audit trail
+    (append-only) remembers every reference ever created."""
+    highest = session.scalar(select(func.max(InvestigationRow.number))) or 0
+    for ref in session.scalars(select(AuditEventRow.object_ref).where(AuditEventRow.action == "investigation.create")):
+        if ref and (match := _REF.match(ref)):
+            highest = max(highest, int(match.group(1)))
+    return highest + 1
+
+
 def create(session: Session, *, name: str, scope: Scope) -> Investigation:
     name = name.strip()
     if not 3 <= len(name) <= 200:
@@ -94,7 +104,7 @@ def create(session: Session, *, name: str, scope: Scope) -> Investigation:
         raise ValidationError("the expiry date is already past")
     if scope.methods != frozenset({Method.PASSIVE}):
         raise ValidationError("only passive collection is available")
-    number = (session.scalar(select(func.max(InvestigationRow.number))) or 0) + 1
+    number = _next_number(session)
     row = InvestigationRow(
         number=number,
         name=name,

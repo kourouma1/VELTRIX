@@ -1,0 +1,98 @@
+"""`veltrix collect`: passive collection inside an investigation's scope."""
+
+from typing import Annotated
+
+import typer
+from rich.text import Text
+
+from veltrix_cli import context
+from veltrix_cli.commands._common import handle_errors, require_ref
+from veltrix_cli.commands._plugins_runtime import Runtime
+from veltrix_cli.exit_codes import ExitCode
+from veltrix_cli.i18n import _
+from veltrix_cli.plugins.registry import discover
+from veltrix_cli.services import collection, investigations
+from veltrix_cli.services.collection import CollectionRefused, RunResult
+
+HELP = _(
+    "Collect passively on the targets of an investigation. Every target must be inside its authorized scope; "
+    "by default all concrete targets of the scope are used."
+)
+
+
+@handle_errors
+def collect(
+    ctx: typer.Context,
+    ref: Annotated[
+        str | None,
+        typer.Argument(
+            help=_("INV-0001 or 1. Default: the investigation selected with `use` (VELTRIX_INVESTIGATION)."),
+            envvar="VELTRIX_INVESTIGATION",
+            show_envvar=False,
+        ),
+    ] = None,
+    targets: Annotated[
+        list[str] | None, typer.Option("--target", "-t", help=_("Only this target (must be in scope). Repeatable."))
+    ] = None,
+    modules: Annotated[
+        list[str] | None,
+        typer.Option("--module", "-m", help=_("Only plugins of this module, e.g. domain. Repeatable.")),
+    ] = None,
+    plugins: Annotated[
+        list[str] | None, typer.Option("--plugin", "-p", help=_("Only this plugin, e.g. dns-records. Repeatable."))
+    ] = None,
+) -> None:
+    state = context.get(ctx)
+    database = state.database
+    with database.session() as session:
+        item = investigations.show(session, require_ref(ref))
+    found, _failures = discover(state.settings.profile.plugins.disabled)
+    try:
+        pairs = collection.plan(item, found, targets=targets or [], modules=modules or [], names=plugins or [])
+    except CollectionRefused as exc:
+        collection.record_refusal(database, item.ref, exc.code)
+        raise
+    state.output.info(
+        _("Passive collection for {ref}: {runs} run(s) on {targets} target(s)").format(
+            ref=item.ref, runs=len(pairs), targets=len({t for _p, t in pairs})
+        )
+    )
+
+    def progress(result: RunResult) -> None:
+        mark = "✔" if result.status == "success" else "✘"
+        line = f"{mark} {result.plugin} {result.target} → {result.observations}"
+        state.output.detail(line + (f" ({result.error})" if result.error else ""))
+
+    runtime = Runtime(state.settings)
+    try:
+        report = collection.run(database, item.ref, pairs, runtime.context_factory(), on_result=progress)
+    finally:
+        runtime.close()
+
+    if state.output.json:
+        state.output.data(report.as_dict())
+    else:
+        state.output.table(
+            [
+                r.as_dict()
+                | {"status": Text(_(r.status), "green" if r.status == "success" else "red"), "error": r.error or ""}
+                for r in report.runs
+            ],
+            [
+                ("plugin", _("Plugin")),
+                ("target", _("Target")),
+                ("status", _("Status")),
+                ("observations", _("Observations")),
+                ("new", _("New")),
+                ("error", _("Error")),
+            ],
+        )
+        summary = report.as_dict()
+        state.output.info(
+            _(
+                "{observations} observation(s), {new} new, {failed} failed run(s). "
+                "See `veltrix observations list {ref}`."
+            ).format(observations=summary["observations"], new=summary["new"], failed=report.failed, ref=item.ref)
+        )
+    if report.failed:
+        raise typer.Exit(int(ExitCode.COLLECTION_FAILED))

@@ -11,5 +11,6 @@ class ExitCode(IntEnum):
     NOT_FOUND = 4  # the requested object does not exist
     VALIDATION = 5  # input refused: invalid target, scope, value
     STORAGE = 6  # database unavailable or not migrated
-    CHECK_FAILED = 7  # `doctor` found at least one failing check
+    CHECK_FAILED = 7  # `doctor` or `plugins check` found at least one failing check
+    COLLECTION_FAILED = 8  # `collect` ran, but at least one plugin run failed
     INTERRUPTED = 130  # Ctrl+C

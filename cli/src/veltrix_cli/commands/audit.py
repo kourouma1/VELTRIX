@@ -6,26 +6,30 @@ import typer
 
 from veltrix_cli import context
 from veltrix_cli.commands._common import handle_errors
+from veltrix_cli.i18n import _
 from veltrix_cli.services import audit as audit_service
 
-app = typer.Typer(help="Read the audit trail.", no_args_is_help=True)
+app = typer.Typer(help=_("Read the audit trail."), no_args_is_help=True)
 
 
-@app.command("list")
+def _text(value: object) -> str:
+    return "/".join(str(v) for v in value) if isinstance(value, list) else str(value)
+
+
+@app.command("list", help=_("List the recorded events."))
 @handle_errors
 def list_cmd(
     ctx: typer.Context,
     limit: Annotated[
-        int, typer.Option("--limit", "-l", min=1, max=10_000, help="Number of events, newest first.")
+        int, typer.Option("--limit", "-l", min=1, max=10_000, help=_("Number of events, newest first."))
     ] = 50,
     action: Annotated[
-        str | None, typer.Option("--action", "-a", help="Only this action, e.g. investigation.create.")
+        str | None, typer.Option("--action", "-a", help=_("Only this action, e.g. investigation.create."))
     ] = None,
     ref: Annotated[
-        str | None, typer.Option("--ref", "-r", help="Only events about this object, e.g. INV-0001.")
+        str | None, typer.Option("--ref", "-r", help=_("Only events about this object, e.g. INV-0001."))
     ] = None,
 ) -> None:
-    """List the recorded events."""
     state = context.get(ctx)
     with state.database.session() as session:
         events = audit_service.list_events(session, limit=limit, action=action, object_ref=ref.upper() if ref else None)
@@ -43,16 +47,12 @@ def list_cmd(
     state.output.table(
         rows,
         [
-            ("occurred_at", "When"),
-            ("actor", "Actor"),
-            ("action", "Action"),
-            ("object_ref", "Object"),
-            ("result", "Result"),
-            ("details", "Details"),
+            ("occurred_at", _("When")),
+            ("actor", _("Actor")),
+            ("action", _("Action")),
+            ("object_ref", _("Object")),
+            ("result", _("Result")),
+            ("details", _("Details")),
         ],
-        empty="The audit trail is empty.",
+        empty=_("The audit trail is empty."),
     )
-
-
-def _text(value: object) -> str:
-    return "/".join(str(v) for v in value) if isinstance(value, list) else str(value)

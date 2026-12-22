@@ -9,10 +9,11 @@ from veltrix_cli.commands._common import handle_errors, interactive
 from veltrix_cli.config.model import SETTABLE_KEYS, ConfigFile
 from veltrix_cli.config.store import mask
 from veltrix_cli.errors import NotFoundError, ValidationError
+from veltrix_cli.i18n import _
 
-app = typer.Typer(help="Show and change the configuration.", no_args_is_help=True)
-secret_app = typer.Typer(help="Store API keys and other secrets (never printed in clear).", no_args_is_help=True)
-profile_app = typer.Typer(help="Switch between named profiles.", no_args_is_help=True)
+app = typer.Typer(help=_("Show and change the configuration."), no_args_is_help=True)
+secret_app = typer.Typer(help=_("Store API keys and other secrets (never printed in clear)."), no_args_is_help=True)
+profile_app = typer.Typer(help=_("Switch between named profiles."), no_args_is_help=True)
 app.add_typer(secret_app, name="secret")
 app.add_typer(profile_app, name="profile")
 
@@ -26,10 +27,9 @@ def _lookup(data: dict[str, object], key: str) -> object:
     return value
 
 
-@app.command("show")
+@app.command("show", help=_("Show the settings in force (secrets masked)."))
 @handle_errors
 def show(ctx: typer.Context) -> None:
-    """Show the settings in force (secrets masked)."""
     state = context.get(ctx)
     settings = state.settings
     data = settings.profile.model_dump(mode="json")
@@ -44,13 +44,15 @@ def show(ctx: typer.Context) -> None:
     if state.output.json:
         state.output.data(payload)
         return
+    exists = state.store.exists()
     flat = {
-        "file": f"{settings.path}" + ("" if state.store.exists() else " (not created, defaults in use)"),
+        "file": f"{settings.path}" + ("" if exists else " " + _("(not created, defaults in use)")),
         "profile": settings.profile_name,
         "output": data["output"],
+        "language": data["language"],
         "color": data["color"],
         "log_level": data["log_level"],
-        "database_url": data["database_url"] or "default (local SQLite)",
+        "database_url": data["database_url"] or _("default (local SQLite)"),
         "network.timeout_seconds": data["network"]["timeout_seconds"],
         "network.user_agent": data["network"]["user_agent"],
         "plugins.disabled": data["plugins"]["disabled"],
@@ -58,35 +60,34 @@ def show(ctx: typer.Context) -> None:
     }
     state.output.record(flat)
     if settings.overridden:
-        state.output.info(f"Overridden by the environment: {', '.join(settings.overridden)}")
+        state.output.info(_("Overridden by the environment: {keys}").format(keys=", ".join(settings.overridden)))
 
 
-@app.command("path")
+@app.command("path", help=_("Print the path of the configuration file."))
 @handle_errors
 def path_cmd(ctx: typer.Context) -> None:
-    """Print the path of the configuration file."""
     state = context.get(ctx)
     state.output.data({"path": str(state.store.path)} if state.output.json else str(state.store.path))
 
 
-@app.command("init")
+@app.command("init", help=_("Create the configuration file with the default profile."))
 @handle_errors
 def init(
     ctx: typer.Context,
-    force: bool = typer.Option(False, "--force", help="Replace an existing file (secrets included)."),
+    force: bool = typer.Option(False, "--force", help=_("Replace an existing file (secrets included).")),
 ) -> None:
-    """Create the configuration file with the default profile."""
     state = context.get(ctx)
     if state.store.exists() and not force:
         raise ValidationError(f"{state.store.path} already exists", hint="Add --force to replace it.")
     state.store.save(ConfigFile())
-    state.output.success(f"Configuration written to {state.store.path}")
+    state.output.success(_("Configuration written to {path}").format(path=state.store.path))
 
 
-@app.command("get")
+@app.command("get", help=_("Print one setting."))
 @handle_errors
-def get(ctx: typer.Context, key: str = typer.Argument(..., help="Dotted key, e.g. network.timeout_seconds.")) -> None:
-    """Print one setting."""
+def get(
+    ctx: typer.Context, key: str = typer.Argument(..., help=_("Dotted key, e.g. network.timeout_seconds."))
+) -> None:
     state = context.get(ctx)
     if key.startswith("secrets"):
         raise ValidationError("secrets are never printed", hint="Use `veltrix config secret list`.")
@@ -94,65 +95,64 @@ def get(ctx: typer.Context, key: str = typer.Argument(..., help="Dotted key, e.g
     state.output.data({"key": key, "value": value} if state.output.json else ("" if value is None else str(value)))
 
 
-@app.command("set")
+@app.command("set", help=_("Change one setting of the active profile (or of --profile)."))
 @handle_errors
 def set_cmd(
     ctx: typer.Context,
-    key: str = typer.Argument(..., help=f"One of: {', '.join(SETTABLE_KEYS)}."),
-    value: str = typer.Argument(..., help="New value; an empty string resets database_url."),
+    key: str = typer.Argument(..., help=_("One of: {keys}.").format(keys=", ".join(SETTABLE_KEYS))),
+    value: str = typer.Argument(..., help=_("New value; an empty string resets database_url.")),
 ) -> None:
-    """Change one setting of the active profile (or of --profile)."""
     state = context.get(ctx)
     state.store.set_value(key, value, state.profile)
-    state.output.success(f"{key} updated")
+    state.output.success(_("{key} updated").format(key=key))
 
 
-@secret_app.command("set")
+@secret_app.command(
+    "set", help=_("Store a secret. The value is asked without echo, or read from stdin; never pass it as an argument.")
+)
 @handle_errors
 def secret_set(
     ctx: typer.Context,
-    name: str = typer.Argument(..., help="Secret name, e.g. shodan_api_key."),
-    stdin: bool = typer.Option(False, "--stdin", help="Read the value from standard input."),
+    name: str = typer.Argument(..., help=_("Secret name, e.g. shodan_api_key.")),
+    stdin: bool = typer.Option(False, "--stdin", help=_("Read the value from standard input.")),
 ) -> None:
-    """Store a secret. The value is asked without echo, or read from stdin; never pass it as an argument."""
     state = context.get(ctx)
     if stdin:
         value = sys.stdin.readline().rstrip("\r\n")
     elif interactive():
-        value = typer.prompt(f"Value for {name}", hide_input=True, confirmation_prompt=True)
+        value = typer.prompt(_("Value for {name}").format(name=name), hide_input=True, confirmation_prompt=True)
     else:
         raise ValidationError("no terminal to ask for the value", hint="Pipe it in with --stdin.")
     if not value:
         raise ValidationError("the value is empty")
     state.store.set_secret(name, value, state.profile)
-    state.output.success(f"Secret {name} stored in {state.store.path} (owner-only file)")
+    state.output.success(_("Secret {name} stored in {path} (owner-only file)").format(name=name, path=state.store.path))
 
 
-@secret_app.command("list")
+@secret_app.command("list", help=_("List the secret names and where each comes from (file or environment)."))
 @handle_errors
 def secret_list(ctx: typer.Context) -> None:
-    """List the secret names and where each comes from (file or environment)."""
     state = context.get(ctx)
     rows = [
         {"name": name, "source": source, "value": mask("x")} for name, source in state.settings.secret_sources().items()
     ]
-    state.output.table(rows, [("name", "Name"), ("source", "Source"), ("value", "Value")], empty="No secret stored.")
+    state.output.table(
+        rows, [("name", _("Name")), ("source", _("Source")), ("value", _("Value"))], empty=_("No secret stored.")
+    )
 
 
-@secret_app.command("remove")
+@secret_app.command("remove", help=_("Remove a secret from the configuration file."))
 @handle_errors
-def secret_remove(ctx: typer.Context, name: str = typer.Argument(...)) -> None:
-    """Remove a secret from the configuration file."""
+def secret_remove(ctx: typer.Context, name: str = typer.Argument(..., help=_("Secret name."))) -> None:
     state = context.get(ctx)
     if not state.store.remove_secret(name, state.profile):
         raise NotFoundError(f"no secret named '{name}' in the file")
-    state.output.success(f"Secret {name} removed")
+    state.output.success(_("Secret {name} removed").format(name=name))
 
 
-@profile_app.command("list")
+@profile_app.command("list", help=_("List the profiles."))
 @handle_errors
 def profile_list(ctx: typer.Context) -> None:
-    """List the profiles."""
     state = context.get(ctx)
     config = state.store.load()
     active = state.settings.profile_name
@@ -161,18 +161,18 @@ def profile_list(ctx: typer.Context) -> None:
         for name, p in sorted(config.profiles.items())
     ]
     state.output.table(
-        rows, [("name", "Profile"), ("active", "Active"), ("output", "Output"), ("database_url", "Database")]
+        rows,
+        [("name", _("Profile")), ("active", _("Active")), ("output", _("Output")), ("database_url", _("Database"))],
     )
 
 
-@profile_app.command("use")
+@profile_app.command("use", help=_("Make a profile the active one."))
 @handle_errors
 def profile_use(
     ctx: typer.Context,
-    name: str = typer.Argument(...),
-    create: bool = typer.Option(False, "--create", help="Create the profile if it does not exist."),
+    name: str = typer.Argument(..., help=_("Profile name.")),
+    create: bool = typer.Option(False, "--create", help=_("Create the profile if it does not exist.")),
 ) -> None:
-    """Make a profile the active one."""
     state = context.get(ctx)
     state.store.use_profile(name, create)
-    state.output.success(f"Active profile: {name}")
+    state.output.success(_("Active profile: {name}").format(name=name))
