@@ -21,7 +21,7 @@ def _find(ctx: typer.Context, name: str) -> PluginInfo:
     plugins, _failures = discover(state.settings.profile.plugins.disabled)
     found = next((p for p in plugins if p.name == name), None)
     if found is None:
-        raise NotFoundError(f"no installed plugin named '{name}'", hint="See `veltrix plugins list`.")
+        raise NotFoundError("no installed plugin named '{name}'", hint="See `veltrix plugins list`.", name=name)
     return found
 
 

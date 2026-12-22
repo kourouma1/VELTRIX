@@ -16,7 +16,7 @@ from urllib.parse import quote
 
 from veltrix_cli.domain.targets import Target, TargetType
 from veltrix_cli.errors import NetworkError
-from veltrix_cli.net import SafeHttpClient
+from veltrix_cli.net import HttpClient
 from veltrix_cli.plugins.base import Health, HealthStatus, Observation, Plugin, PluginContext
 from veltrix_cli.plugins.builtin._common import HIGH, concrete, now
 from veltrix_cli.sanitize import clean_text
@@ -31,7 +31,7 @@ EVENTS = {"registration": "rdap.created", "expiration": "rdap.expires", "last ch
 class Bootstrap:
     """IANA RDAP bootstrap file, cached for a day in the plugin's private cache directory."""
 
-    def __init__(self, http: SafeHttpClient, kind: str, cache_dir: Path | None) -> None:
+    def __init__(self, http: HttpClient, kind: str, cache_dir: Path | None) -> None:
         self.http, self.kind, self.cache_dir = http, kind, cache_dir
 
     def services(self) -> list[tuple[list[str], list[str]]]:
@@ -109,9 +109,37 @@ def _registrar(data: dict[str, Any]) -> str | None:
     return None
 
 
+def _without_contacts(value: Any) -> Any:
+    """The RDAP document without contact entities: only registrar entities stay, without their own contacts."""
+    if isinstance(value, list):
+        return [_without_contacts(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    cleaned = {key: _without_contacts(item) for key, item in value.items() if key != "entities"}
+    registrars = [
+        {key: item for key, item in entity.items() if key != "entities"}
+        for entity in value.get("entities") or []
+        if isinstance(entity, dict) and "registrar" in (entity.get("roles") or [])
+    ]
+    if "entities" in value:
+        cleaned["entities"] = registrars
+    return cleaned
+
+
 class _RdapPlugin(Plugin):
     author: ClassVar[str] = "VELTRIX OSINT"
     kind: ClassVar[str]
+
+    def redact_evidence(self, url: str, body: bytes) -> bytes:
+        """Contacts are not kept in observations, so they are not kept in the evidence either."""
+        try:
+            document = json.loads(body)
+        except ValueError:
+            return body
+        cleaned = _without_contacts(document)
+        if cleaned == document:
+            return body  # nothing removed: keep the original bytes, not a re-serialized copy
+        return json.dumps(cleaned, ensure_ascii=False, indent=1).encode()
 
     def health_check(self, context: PluginContext) -> Health:
         try:
@@ -121,7 +149,7 @@ class _RdapPlugin(Plugin):
         return Health(HealthStatus.OK, f"IANA bootstrap: {count} RDAP services")
 
     @staticmethod
-    def _get(http: SafeHttpClient, url: str) -> tuple[dict[str, Any] | None, str]:
+    def _get(http: HttpClient, url: str) -> tuple[dict[str, Any] | None, str]:
         response = http.get_json(url)
         if response.status == 404:
             return None, response.url

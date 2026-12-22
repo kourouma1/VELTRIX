@@ -57,14 +57,17 @@ class ConfigStore:
         try:
             raw = yaml.safe_load(self.path.read_text(encoding="utf-8")) or {}
         except (OSError, yaml.YAMLError) as exc:
-            raise ConfigError(f"cannot read {self.path}: {exc}") from exc
+            raise ConfigError("cannot read {path}: {details}", path=self.path, details=exc) from exc
         if not isinstance(raw, dict):
-            raise ConfigError(f"{self.path}: the top level must be a mapping")
+            raise ConfigError("{path}: the top level must be a mapping", path=self.path)
         try:
             return ConfigFile.model_validate(raw)
         except PydanticValidationError as exc:
             raise ConfigError(
-                f"{self.path}: {_format_errors(exc)}", hint="Fix the file or run `veltrix config init --force`."
+                "{path}: {details}",
+                hint="Fix the file or run `veltrix config init --force`.",
+                path=self.path,
+                details=_format_errors(exc),
             ) from exc
 
     def save(self, config: ConfigFile) -> None:
@@ -82,7 +85,10 @@ class ConfigStore:
         name = profile or os.environ.get("VELTRIX_PROFILE") or config.active_profile
         if name not in config.profiles:
             raise ConfigError(
-                f"unknown profile '{name}'", hint=f"Known profiles: {', '.join(sorted(config.profiles))}."
+                "unknown profile '{name}'",
+                hint="Known profiles: {known}.",
+                name=name,
+                known=", ".join(sorted(config.profiles)),
             )
         data: dict[str, Any] = config.profiles[name].model_dump()
         overridden = []
@@ -93,7 +99,7 @@ class ConfigStore:
         try:
             resolved = Profile.model_validate(data)
         except PydanticValidationError as exc:
-            raise ConfigError(f"environment override: {_format_errors(exc)}") from exc
+            raise ConfigError("environment override: {details}", details=_format_errors(exc)) from exc
         return EffectiveSettings(self.path, name, resolved, tuple(overridden))
 
     # -- changes -----------------------------------------------------------------------------
@@ -102,7 +108,9 @@ class ConfigStore:
         if key.startswith("secrets"):
             raise ValidationError("secrets are not set with `config set`", hint="Use `veltrix config secret set NAME`.")
         if key not in SETTABLE_KEYS:
-            raise ValidationError(f"unknown key '{key}'", hint=f"Settable keys: {', '.join(SETTABLE_KEYS)}.")
+            raise ValidationError(
+                "unknown key '{key}'", hint="Settable keys: {known}.", key=key, known=", ".join(SETTABLE_KEYS)
+            )
         config = self.load()
         name = profile or config.active_profile
         data = config.profiles.get(name, Profile()).model_dump()
@@ -114,7 +122,7 @@ class ConfigStore:
         try:
             config.profiles[name] = Profile.model_validate(data)
         except PydanticValidationError as exc:
-            raise ValidationError(f"{key}: {_format_errors(exc)}") from exc
+            raise ValidationError("{key}: {details}", key=key, details=_format_errors(exc)) from exc
         self.save(config)
         return config
 
@@ -127,7 +135,7 @@ class ConfigStore:
             config.profiles[target] = Profile.model_validate(data)
         except PydanticValidationError as exc:
             raise ValidationError(
-                f"secret name: {_format_errors(exc)}", hint="Use lowercase letters, digits and _."
+                "secret name: {details}", hint="Use lowercase letters, digits and _.", details=_format_errors(exc)
             ) from exc
         self.save(config)
 
@@ -143,13 +151,13 @@ class ConfigStore:
         config = self.load()
         if name not in config.profiles:
             if not create:
-                raise ValidationError(f"unknown profile '{name}'", hint="Add --create to create it.")
+                raise ValidationError("unknown profile '{name}'", hint="Add --create to create it.", name=name)
             try:
                 config = ConfigFile.model_validate(
                     {**config.model_dump(), "profiles": {**config.model_dump()["profiles"], name: {}}}
                 )
             except PydanticValidationError as exc:
-                raise ValidationError(f"profile name: {_format_errors(exc)}") from exc
+                raise ValidationError("profile name: {details}", details=_format_errors(exc)) from exc
         config.active_profile = name
         self.save(config)
         return config

@@ -25,11 +25,13 @@
   .card b { display:block; font-size:24px; color:var(--gold); }
   table { width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13px; }
   th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
-  th { color:var(--muted); font-weight:600; background:var(--panel); }
+  th { color:var(--muted); font-weight:600; background:var(--panel); white-space:nowrap; }
+  td.nw, .tag { white-space:nowrap; overflow-wrap:normal; }
   td.mono, .mono { font-family:ui-monospace, monospace; }
   .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid var(--line); }
   .tag.success { color:#4ade80; border-color:#14532d; } .tag.failed { color:#f87171; border-color:#7f1d1d; }
-  .tag.inferred { color:var(--warn); border-color:#78350f; }
+  .tag.inferred, .tag.hyp-open { color:var(--warn); border-color:#78350f; }
+  .tag.hyp-supported { color:#60a5fa; border-color:#1e3a8a; } .tag.hyp-refuted { color:var(--muted); }
   a { color:var(--gold); }
   ul { padding-left:20px; }
   footer { margin-top:48px; color:var(--muted); font-size:12px; border-top:1px solid var(--line); padding-top:12px; }
@@ -69,6 +71,8 @@
   <div class="card"><b>{{ s.observed_relations }}</b>{{ _("Observed relations") }}</div>
   <div class="card"><b>{{ s.inferred_relations }}</b>{{ _("Inferred relations") }}</div>
   <div class="card"><b>{{ s.runs }}</b>{{ _("Collection runs") }}</div>
+  <div class="card"><b>{{ s.evidence }}</b>{{ _("Evidence") }}</div>
+  <div class="card"><b>{{ s.hypotheses }}</b>{{ _("Hypotheses") }}</div>
 </div>
 
 <h2>{{ _("Collection runs") }}</h2>
@@ -76,7 +80,7 @@
 <table>
   <tr><th>{{ _("Started") }}</th><th>{{ _("Plugin") }}</th><th>{{ _("Target") }}</th><th>{{ _("Status") }}</th><th>{{ _("Observations") }}</th><th>{{ _("Error") }}</th></tr>
   {% for r in data.runs %}
-  <tr><td>{{ r.started_at | when }}</td><td class="mono">{{ r.plugin }}</td><td class="mono">{{ r.target }}</td>
+  <tr><td>{{ r.started_at | when }}</td><td class="mono nw">{{ r.plugin }}</td><td class="mono">{{ r.target }}</td>
       <td><span class="tag {{ r.status }}">{{ _(r.status) }}</span></td><td>{{ r.observations }}</td><td>{{ r.error or "" }}</td></tr>
   {% endfor %}
 </table>
@@ -124,6 +128,38 @@
 <h2>{{ _("Inferred relations — to verify") }}</h2>
 <p class="note">{{ _("Calculated from several observed facts. They are leads, not findings.") }}</p>
 {{ relations(data.relations.inferred, true) }}
+
+<h2>{{ _("Hypotheses — analyst assessments, not facts") }}</h2>
+{% if data.hypotheses %}
+<table>
+  <tr><th>{{ _("Ref") }}</th><th>{{ _("Status") }}</th><th>{{ _("About") }}</th><th>{{ _("Hypothesis") }}</th><th>{{ _("Reason") }}</th><th>{{ _("Author") }}</th></tr>
+  {% for h in data.hypotheses %}
+  <tr><td class="mono nw">{{ h.ref }}</td><td><span class="tag hyp-{{ h.status }}">{{ _(h.status) }}</span></td><td class="mono">{{ h.about or "—" }}</td>
+      <td>{{ h.text }}</td><td>{{ h.status_reason or "—" }}</td><td>{{ h.author }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="note">{{ _("None.") }}</p>{% endif %}
+
+<h2>{{ _("Analyst notes") }}</h2>
+{% if data.notes %}
+<table>
+  <tr><th>{{ _("Ref") }}</th><th>{{ _("About") }}</th><th>{{ _("Note") }}</th><th>{{ _("Author") }}</th><th>{{ _("Created") }}</th></tr>
+  {% for n in data.notes %}
+  <tr><td class="mono nw">{{ n.ref }}</td><td class="mono">{{ n.about or "—" }}</td><td>{{ n.text }}</td><td>{{ n.author }}</td><td>{{ n.created_at | when }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="note">{{ _("None.") }}</p>{% endif %}
+
+<h2>{{ _("Evidence") }}</h2>
+{% if data.evidence %}
+<table>
+  <tr><th>{{ _("Ref") }}</th><th>{{ _("Plugin") }}</th><th>{{ _("Source") }}</th><th>{{ _("Status") }}</th><th>{{ _("Size") }}</th><th>SHA-256</th><th>{{ _("Redacted") }}</th></tr>
+  {% for e in data.evidence %}
+  <tr><td class="mono nw">{{ e.ref }}</td><td class="mono nw">{{ e.plugin }}</td><td class="mono">{{ e.locator }}</td><td class="nw">{{ e.status or "—" }}</td>
+      <td class="nw">{{ e.size }}</td><td class="mono">{{ e.sha256 }}</td><td>{{ yes_no(e.redacted) }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="note">{{ _("None.") }}</p>{% endif %}
 
 <h2>{{ _("Limitations") }}</h2>
 <ul>{% for item in data.limitations %}<li>{{ item }}</li>{% endfor %}</ul>

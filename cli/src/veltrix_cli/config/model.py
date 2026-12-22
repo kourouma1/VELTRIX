@@ -35,6 +35,7 @@ class Profile(BaseModel):
     color: ColorMode = "auto"
     log_level: LogLevel = "warning"
     database_url: str | None = None
+    store_evidence: bool = True  # keep raw source responses with their hash during collection
     network: NetworkSettings = Field(default_factory=NetworkSettings)
     plugins: PluginSettings = Field(default_factory=PluginSettings)
     secrets: dict[SecretName, str] = Field(default_factory=dict)
@@ -61,6 +62,7 @@ SETTABLE_KEYS: tuple[str, ...] = (
     "color",
     "log_level",
     "database_url",
+    "store_evidence",
     "network.timeout_seconds",
     "network.user_agent",
 )

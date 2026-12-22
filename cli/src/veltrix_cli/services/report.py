@@ -20,7 +20,8 @@ from veltrix_cli import __version__
 from veltrix_cli.errors import StorageError, ValidationError
 from veltrix_cli.i18n import _, language
 from veltrix_cli.output import to_json
-from veltrix_cli.services import audit, correlation, investigations, observations
+from veltrix_cli.services import annotations, audit, correlation, evidence, investigations, observations
+from veltrix_cli.services.annotations import Kind
 
 MAX_OBSERVATIONS = 100_000
 CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'none'; form-action 'none'; base-uri 'none'"
@@ -46,6 +47,8 @@ def _limitations() -> list[str]:
         _("A source can be wrong, incomplete or out of date: verify an important fact with a second source."),
         _("Inferred relations are calculated from observed facts; they are leads to verify, not findings."),
         _("Confidence levels describe how direct the evidence is; they are not probabilities."),
+        _("Notes and hypotheses are the analyst's words, not collected facts."),
+        _("Redacted evidence had personal data removed before storage; the hash of the original is kept."),
     ]
 
 
@@ -54,6 +57,9 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
     runs = observations.list_runs(session, ref, limit=MAX_OBSERVATIONS)
     facts = observations.list_observations(session, ref, limit=MAX_OBSERVATIONS)
     graph = correlation.correlate(session, ref)
+    proofs = evidence.list_evidence(session, ref, limit=MAX_OBSERVATIONS)
+    notes = annotations.list_all(session, ref, Kind.NOTE)
+    hypotheses = annotations.list_all(session, ref, Kind.HYPOTHESIS)
     by_entity: dict[str, list[dict[str, object]]] = defaultdict(list)
     for fact in facts:
         by_entity[fact.entity].append(fact.as_dict())
@@ -64,7 +70,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
         "report": {
             "generated_at": now or datetime.now(UTC),
             "generator": f"VELTRIX OSINT CLI {__version__}",
-            "complete": len(facts) < MAX_OBSERVATIONS and not graph.truncated,
+            "complete": len(facts) < MAX_OBSERVATIONS and len(proofs) < MAX_OBSERVATIONS and not graph.truncated,
         },
         "investigation": investigation.as_dict(),
         "summary": {
@@ -74,6 +80,9 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
             "inferred_relations": len(graph.inferred()),
             "runs": len(runs),
             "runs_by_status": dict(sorted(statuses.items())),
+            "evidence": len(proofs),
+            "notes": len(notes),
+            "hypotheses": len(hypotheses),
         },
         "runs": [r.as_dict() for r in runs],
         "observations": dict(sorted(by_entity.items())),
@@ -82,6 +91,9 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
             "observed": [r.as_dict() for r in graph.observed()],
             "inferred": [r.as_dict() for r in graph.inferred()],
         },
+        "hypotheses": [h.as_dict() for h in hypotheses],
+        "notes": [n.as_dict() for n in notes],
+        "evidence": [e.as_dict() for e in proofs],
         "limitations": _limitations(),
     }
 
@@ -141,6 +153,9 @@ def to_markdown(data: dict[str, Any]) -> str:
             [_("Observed relations"), summary["observed_relations"]],
             [_("Inferred relations"), summary["inferred_relations"]],
             [_("Collection runs"), summary["runs"]],
+            [_("Evidence"), summary["evidence"]],
+            [_("Hypotheses"), summary["hypotheses"]],
+            [_("Notes"), summary["notes"]],
         ],
     )
     out += [f"## {md(_('Collection runs'))}", ""]
@@ -168,6 +183,39 @@ def to_markdown(data: dict[str, Any]) -> str:
     out += [f"## {md(_('Inferred relations — to verify'))}", ""]
     out += [md(_("Calculated from several observed facts. They are leads, not findings.")), ""]
     out += _relations_md(data["relations"]["inferred"], reasons=True)
+    out += [f"## {md(_('Hypotheses — analyst assessments, not facts'))}", ""]
+    out += (
+        _md_table(
+            [_("Ref"), _("Status"), _("About"), _("Hypothesis"), _("Reason"), _("Author")],
+            [
+                [h["ref"], _(h["status"]), h["about"], h["text"], h["status_reason"], h["author"]]
+                for h in data["hypotheses"]
+            ],
+        )
+        if data["hypotheses"]
+        else [md(_("None.")), ""]
+    )
+    out += [f"## {md(_('Analyst notes'))}", ""]
+    out += (
+        _md_table(
+            [_("Ref"), _("About"), _("Note"), _("Author"), _("Created")],
+            [[n["ref"], n["about"], n["text"], n["author"], n["created_at"]] for n in data["notes"]],
+        )
+        if data["notes"]
+        else [md(_("None.")), ""]
+    )
+    out += [f"## {md(_('Evidence'))}", ""]
+    out += (
+        _md_table(
+            [_("Ref"), _("Plugin"), _("Source"), _("Status"), _("Size"), "SHA-256", _("Redacted")],
+            [
+                [e["ref"], e["plugin"], e["locator"], e["status"], e["size"], e["sha256"], _yes_no(e["redacted"])]
+                for e in data["evidence"]
+            ],
+        )
+        if data["evidence"]
+        else [md(_("None.")), ""]
+    )
     out += [f"## {md(_('Limitations'))}", ""]
     out += [f"- {md(item)}" for item in data["limitations"]]
     return "\n".join(out) + "\n"
@@ -228,25 +276,28 @@ def generate(session: Session, ref: str, fmt: ReportFormat) -> Report:
     return Report(data, text, fmt)
 
 
-def write(text: str, path: Path, *, force: bool = False) -> Path:
-    """Write the report atomically, readable by its owner only, never replacing a file unless asked."""
+def write(content: str | bytes, path: Path, *, force: bool = False) -> Path:
+    """Write a file atomically, readable by its owner only, never replacing a file unless asked."""
     path = path.expanduser()
     if path.is_dir():
-        raise ValidationError(f"{path} is a directory", hint="Give a file name, e.g. report.html.")
+        raise ValidationError("{path} is a directory", hint="Give a file name, e.g. report.html.", path=path)
     if path.exists() and not force:
-        raise ValidationError(f"{path} already exists", hint="Choose another name or pass --force to replace it.")
+        raise ValidationError(
+            "{path} already exists", hint="Choose another name or pass --force to replace it.", path=path
+        )
     if not path.parent.is_dir():
-        raise ValidationError(f"the folder {path.parent} does not exist")
+        raise ValidationError("the folder {path} does not exist", path=path.parent)
     try:
         descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".veltrix-report-", suffix=".tmp")
         try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                handle.write(text)
+            data = content.encode("utf-8") if isinstance(content, str) else content
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(data)
             Path(temporary).chmod(0o600)
             Path(temporary).replace(path)
         except BaseException:
             Path(temporary).unlink(missing_ok=True)
             raise
     except OSError as exc:
-        raise StorageError(f"cannot write {path}: {exc.strerror}") from exc
+        raise StorageError("cannot write {path}: {details}", path=path, details=exc.strerror) from exc
     return path

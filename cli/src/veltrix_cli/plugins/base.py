@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from veltrix_cli.domain.targets import Target, TargetType
 
 if TYPE_CHECKING:
-    from veltrix_cli.net import DnsClient, SafeHttpClient
+    from veltrix_cli.net import HttpClient, Resolver
 
 
 class HealthStatus(StrEnum):
@@ -54,16 +54,16 @@ class PluginContext:
     secrets: dict[str, str]
     timeout_seconds: float
     user_agent: str
-    http: "SafeHttpClient | None" = None
-    dns: "DnsClient | None" = None
+    http: "HttpClient | None" = None
+    dns: "Resolver | None" = None
     cache_dir: Path | None = None  # private directory of this plugin only
 
-    def require_http(self) -> "SafeHttpClient":
+    def require_http(self) -> "HttpClient":
         if self.http is None:
             raise RuntimeError("this plugin needs the HTTP client")
         return self.http
 
-    def require_dns(self) -> "DnsClient":
+    def require_dns(self) -> "Resolver":
         if self.dns is None:
             raise RuntimeError("this plugin needs the DNS client")
         return self.dns
@@ -89,3 +89,11 @@ class Plugin(ABC):
     @abstractmethod
     def health_check(self, context: PluginContext) -> Health:
         """Tell whether the plugin can work now (configuration, source reachable)."""
+
+    def redact_evidence(self, url: str, body: bytes) -> bytes:
+        """Remove what must not be kept from a raw response before it is stored as evidence.
+
+        By default nothing is removed. A plugin whose source returns personal data it does not
+        use (RDAP contacts, for example) overrides this. The hash of the original is kept anyway.
+        """
+        return body

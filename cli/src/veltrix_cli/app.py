@@ -7,7 +7,18 @@ from typing import Annotated
 
 import typer
 
-from veltrix_cli.commands import audit, config, db, graph, investigation, modules, observations, plugins
+from veltrix_cli.commands import (
+    annotations,
+    audit,
+    config,
+    db,
+    evidence,
+    graph,
+    investigation,
+    modules,
+    observations,
+    plugins,
+)
 from veltrix_cli.commands.collect import HELP as COLLECT_HELP
 from veltrix_cli.commands.collect import collect
 from veltrix_cli.commands.doctor import HELP as DOCTOR_HELP
@@ -46,6 +57,9 @@ app.add_typer(observations.app, name="observations")
 app.add_typer(observations.runs_app, name="runs")
 app.add_typer(graph.entities_app, name="entities")
 app.add_typer(graph.relations_app, name="relations")
+app.add_typer(evidence.app, name="evidence")
+app.add_typer(annotations.note_app, name="note")
+app.add_typer(annotations.hypothesis_app, name="hypothesis")
 app.add_typer(modules.app, name="modules")
 app.add_typer(plugins.app, name="plugins")
 app.add_typer(audit.app, name="audit")

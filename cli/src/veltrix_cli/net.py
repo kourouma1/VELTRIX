@@ -11,7 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urljoin, urlsplit
 
 import dns.exception
@@ -67,6 +67,25 @@ class HttpResponse:
     url: str
     status: int
     data: Any
+    body: bytes = b""  # raw bytes received, kept as evidence
+    media_type: str | None = None
+
+
+class HttpClient(Protocol):
+    """What plugins may call on the HTTP client (the safe client, or a recording wrapper)."""
+
+    def get_json(self, url: str, *, max_bytes: int | None = None, timeout: float | None = None) -> HttpResponse: ...
+
+
+class Resolver(Protocol):
+    """What plugins may call on the DNS client."""
+
+    @property
+    def nameservers(self) -> tuple[str, ...]: ...
+
+    def query(self, name: str, rdtype: str) -> "DnsAnswer": ...
+
+    def reverse_name(self, address: str) -> str: ...
 
 
 class SafeHttpClient:
@@ -128,10 +147,11 @@ class SafeHttpClient:
                 raise NetworkError(f"{host} did not answer in time") from exc
             except httpx.HTTPError as exc:
                 raise NetworkError(f"request to {host} failed ({exc.__class__.__name__})") from exc
+            media_type = response.headers.get("content-type", "").split(";")[0].strip()[:100] or None
             if response.status_code != 200:
-                return HttpResponse(url, response.status_code, None)
+                return HttpResponse(url, response.status_code, None, body, media_type)
             try:
-                return HttpResponse(url, 200, httpx.Response(200, content=body).json())
+                return HttpResponse(url, 200, httpx.Response(200, content=body).json(), body, media_type)
             except ValueError as exc:
                 raise NetworkError(f"{host} returned invalid JSON") from exc
         raise NetworkError(f"too many redirects (more than {MAX_REDIRECTS})")

@@ -8,7 +8,9 @@ Messages written by the domain layer (validation errors) are still English.
 """
 
 import os
+import re
 from functools import cache
+from typing import Any
 
 SUPPORTED = ("en", "fr")
 
@@ -61,6 +63,42 @@ def _(text: str) -> str:
     return FR.get(text, text)
 
 
+def N_(text: str) -> str:  # gettext convention
+    """Mark a text for translation without translating it now (it is translated where it is shown)."""
+    return text
+
+
+def _missing(match: re.Match[str]) -> str:
+    kind = {"argument": "Argument manquant", "option": "Option manquante"}.get(match[1], "Paramètre manquant")
+    return f"{kind} :{match[2] or ''}."
+
+
+# Typer writes its usage errors as English f-strings: they are translated when shown.
+USAGE_FR: tuple[tuple[re.Pattern[str], str | object], ...] = (
+    (re.compile(r"No such option: (.+)"), r"Option inconnue : \1"),
+    (re.compile(r"No such command '(.+?)'\."), r"Commande inconnue : '\1'."),
+    (re.compile(r"Missing (argument|option|parameter)( [^.]+)?\."), _missing),
+    (re.compile(r"Got unexpected extra arguments? \((.+)\)"), r"Argument(s) en trop : (\1)"),
+    (re.compile(r"Got unexpected extra argument\(s\) \((.+)\)"), r"Argument(s) en trop : (\1)"),
+    (re.compile(r"Invalid value for (.+?): "), r"Valeur invalide pour \1 : "),
+    (re.compile(r"Invalid value: "), "Valeur invalide : "),
+    (re.compile(r"Value error, "), ""),
+    (re.compile(r"'(.+?)' is not a valid (integer|float)( range)?\."), r"'\1' n'est pas un nombre valide."),
+    (re.compile(r"'(.+?)' is not one of (.+)\."), r"'\1' n'est pas parmi \2."),
+    (re.compile(r"Option '(.+?)' requires an argument\."), r"L'option '\1' attend une valeur."),
+    (re.compile(r"Option '(.+?)' requires (\d+) arguments\."), r"L'option '\1' attend \2 valeurs."),
+    (re.compile(r"Option '(.+?)' does not take a value\."), r"L'option '\1' ne prend pas de valeur."),
+    (re.compile(r"Did you mean (.+)\?"), r"Vouliez-vous dire \1 ?"),
+)
+
+
+def translate_usage(message: str) -> str:
+    """French version of a usage error written by Typer; unknown wordings stay as they are."""
+    for pattern, replacement in USAGE_FR:
+        message = pattern.sub(replacement, message)  # type: ignore[arg-type]
+    return message
+
+
 def apply_to_typer() -> None:
     """Translate the few texts Typer prints itself (panel titles, usage, help option)."""
     if language() != "fr":
@@ -101,3 +139,14 @@ def apply_to_typer() -> None:
 
         get_help_option._veltrix = True  # type: ignore[attr-defined]
         core.Command.get_help_option = get_help_option  # type: ignore[method-assign,assignment]
+
+    original_error = rich_utils.rich_format_error
+    if not getattr(original_error, "_veltrix", False):
+
+        def rich_format_error(self: Any) -> None:
+            english = self.format_message
+            self.format_message = lambda: translate_usage(english())
+            original_error(self)
+
+        rich_format_error._veltrix = True  # type: ignore[attr-defined]
+        rich_utils.rich_format_error = rich_format_error

@@ -1,5 +1,6 @@
 """Test doubles: DNS and HTTP clients that answer from memory, and synthetic plugins."""
 
+import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from importlib.metadata import EntryPoint
@@ -39,11 +40,12 @@ class FakeHttp:
         if url not in self.pages:
             raise NetworkError(f"unexpected URL {url}")
         status, data = self.pages[url]
-        return HttpResponse(url, status, data if status == 200 else None)
+        body = json.dumps(data).encode() if data is not None else b"error page"
+        return HttpResponse(url, status, data if status == 200 else None, body, "application/json")
 
 
 def context(dns: FakeDns | None = None, http: FakeHttp | None = None) -> PluginContext:
-    return PluginContext(config={}, secrets={}, timeout_seconds=5, user_agent="test", http=http, dns=dns)  # type: ignore[arg-type]
+    return PluginContext(config={}, secrets={}, timeout_seconds=5, user_agent="test", http=http, dns=dns)
 
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
@@ -137,6 +139,26 @@ class GraphPlugin(Plugin):
 
     def health_check(self, context: PluginContext) -> Health:
         return Health(HealthStatus.OK, "fine")
+
+
+SOURCE_URL = "https://source.example/record"
+
+
+class FetchPlugin(EchoPlugin):
+    """Reads one HTTP document and one DNS answer, so its runs leave evidence."""
+
+    name: ClassVar[str] = "fetch"
+
+    def execute(self, target: Target, context: PluginContext) -> list[Observation]:
+        document = context.require_http().get_json(SOURCE_URL)
+        answer = context.require_dns().query(target.value, "A")
+        return [
+            Observation("test.http", str(document.data["value"]), "synthetic", document.url, NOW),
+            *(Observation("test.dns", record, "dns", None, NOW) for record in answer.records),
+        ]
+
+    def redact_evidence(self, url: str, body: bytes) -> bytes:
+        return body.replace(b"secret-contact", b"[removed]")
 
 
 def entry_points(*classes: type[Plugin]) -> list[EntryPoint]:

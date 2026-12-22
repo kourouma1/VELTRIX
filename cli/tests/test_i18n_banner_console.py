@@ -1,4 +1,5 @@
 import ast
+import json
 import os
 import re
 import string
@@ -18,19 +19,33 @@ from veltrix_cli.launcher import _lang_from_argv
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "veltrix_cli"
 
 
+# Errors of the network layer and of plugins are stored on runs as data: they stay in English.
+DATA_ERRORS = ("net.py", "plugins")
+
+
+def _constant(node: ast.expr | None) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _shown_error(node: ast.Call, path: Path) -> bool:
+    name = node.func.id if isinstance(node.func, ast.Name) else ""
+    relative = path.relative_to(SOURCE).parts
+    internal = name in {"TypeError", "ValueError", "RuntimeError", "KeyError"}
+    return (name.endswith("Error") or name == "CollectionRefused") and not internal and relative[0] not in DATA_ERRORS
+
+
 def _literals() -> set[str]:
     found = set()
     for path in SOURCE.rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if (
-                isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "_"
-                and node.args
-                and isinstance(node.args[0], ast.Constant)
-                and isinstance(node.args[0].value, str)
-            ):
-                found.add(node.args[0].value)
+            if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name):
+                continue
+            if node.func.id in {"_", "N_"} and node.args and (text := _constant(node.args[0])):
+                found.add(text)
+            elif _shown_error(node, path):
+                texts = [_constant(node.args[0]) if node.args else None]
+                texts += [_constant(k.value) for k in node.keywords if k.arg == "hint"]
+                found |= {t for t in texts if t}
     for path in SOURCE.rglob("*.j2"):  # report templates call _("...") too
         found |= set(re.findall(r'_\("((?:[^"\\]|\\.)*)"\)', path.read_text(encoding="utf-8")))
     return found
@@ -172,3 +187,45 @@ def test_console_lines(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_console_needs_a_terminal(run) -> None:  # type: ignore[no-untyped-def]
     assert run("console").exit_code == 2
+
+
+def test_errors_are_translated_but_json_stays_english(run, monkeypatch: pytest.MonkeyPatch) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setattr(i18n, "language", lambda: "fr")
+    result = run("observations", "list", "99")
+    assert "l'investigation INV-0099 n'existe pas" in result.stderr
+    assert "Listez-les avec `veltrix investigation list`." in result.stderr
+    as_json = run("--json", "observations", "list", "99")
+    assert json.loads(as_json.stderr)["error"] == "investigation INV-0099 does not exist"
+
+
+def test_error_template_keeps_values_out_of_the_lookup(monkeypatch: pytest.MonkeyPatch) -> None:
+    from veltrix_cli.errors import ValidationError  # noqa: PLC0415
+
+    error = ValidationError("'{value}' is not an IP address", value="{oops}")
+    assert error.message == "'{oops}' is not an IP address"  # a value is never read as a template
+    monkeypatch.setattr(i18n, "language", lambda: "fr")
+    assert error.localized() == ("'{oops}' n'est pas une adresse IP", None)
+    assert ValidationError("unknown wording").localized() == ("unknown wording", None)
+
+
+@pytest.mark.parametrize(
+    ("english", "french"),
+    [
+        ("No such option: -o", "Option inconnue : -o"),
+        ("Missing argument 'REF'.", "Argument manquant : 'REF'."),
+        ("Missing option '--message' / '-m'.", "Option manquante : '--message' / '-m'."),
+        ("Got unexpected extra argument (extra)", "Argument(s) en trop : (extra)"),
+        (
+            "Invalid value for '--format' / '-F': Value error, 'xml' is not one of 'json', 'md'.",
+            "Valeur invalide pour '--format' / '-F' : 'xml' n'est pas parmi 'json', 'md'.",
+        ),
+        (
+            "No such command 'collet'. Did you mean 'collect'?",
+            "Commande inconnue : 'collet'. Vouliez-vous dire 'collect' ?",
+        ),
+        ("Option '--limit' requires an argument.", "L'option '--limit' attend une valeur."),
+        ("Something Typer added later", "Something Typer added later"),
+    ],
+)
+def test_typer_usage_errors_in_french(english: str, french: str) -> None:
+    assert i18n.translate_usage(english) == french

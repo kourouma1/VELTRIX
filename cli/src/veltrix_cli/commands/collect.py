@@ -10,6 +10,7 @@ from veltrix_cli.commands._common import handle_errors, require_ref
 from veltrix_cli.commands._plugins_runtime import Runtime
 from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
+from veltrix_cli.paths import evidence_dir
 from veltrix_cli.plugins.registry import discover
 from veltrix_cli.services import collection, investigations
 from veltrix_cli.services.collection import CollectionRefused, RunResult
@@ -65,7 +66,14 @@ def collect(
 
     runtime = Runtime(state.settings)
     try:
-        report = collection.run(database, item.ref, pairs, runtime.context_factory(), on_result=progress)
+        report = collection.run(
+            database,
+            item.ref,
+            pairs,
+            runtime.context_factory(),
+            on_result=progress,
+            evidence_dir=evidence_dir() if state.settings.profile.store_evidence else None,
+        )
     finally:
         runtime.close()
 

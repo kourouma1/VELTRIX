@@ -18,6 +18,11 @@ def data_dir() -> Path:
     return Path(override).expanduser() if override else user_data_path(APP_NAME, appauthor=False)
 
 
+def evidence_dir() -> Path:
+    """Where raw source responses are kept, one file per SHA-256."""
+    return data_dir() / "evidence"
+
+
 def default_config_file() -> Path:
     return config_dir() / "config.yaml"
 

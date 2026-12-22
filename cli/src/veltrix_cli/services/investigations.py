@@ -68,7 +68,7 @@ def _to_model(row: InvestigationRow, now: datetime | None = None) -> Investigati
 def parse_ref(ref: str) -> int:
     match = _REF.match(ref.strip())
     if not match:
-        raise ValidationError(f"'{ref}' is not an investigation reference", hint="Expected INV-0001 or 1.")
+        raise ValidationError("'{ref}' is not an investigation reference", hint="Expected INV-0001 or 1.", ref=ref)
     return int(match.group(1))
 
 
@@ -82,7 +82,9 @@ def get_row(session: Session, ref: str) -> InvestigationRow:
     )
     if row is None:
         raise NotFoundError(
-            f"investigation INV-{number:04d} does not exist", hint="List them with `veltrix investigation list`."
+            "investigation {ref} does not exist",
+            hint="List them with `veltrix investigation list`.",
+            ref=f"INV-{number:04d}",
         )
     return row
 
@@ -144,7 +146,7 @@ def show(session: Session, ref: str) -> Investigation:
 def close(session: Session, ref: str) -> Investigation:
     row = get_row(session, ref)
     if row.status == "closed":
-        raise ValidationError(f"{row.ref} is already closed")
+        raise ValidationError("{ref} is already closed", ref=row.ref)
     row.status = "closed"
     row.closed_at = datetime.now(UTC)
     audit.record(session, "investigation.close", object_ref=row.ref)

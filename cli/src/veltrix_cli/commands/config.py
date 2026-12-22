@@ -22,7 +22,9 @@ def _lookup(data: dict[str, object], key: str) -> object:
     value: object = data
     for part in key.split("."):
         if not isinstance(value, dict) or part not in value:
-            raise ValidationError(f"unknown key '{key}'", hint=f"Known keys: {', '.join(SETTABLE_KEYS)}.")
+            raise ValidationError(
+                "unknown key '{key}'", hint="Known keys: {known}.", key=key, known=", ".join(SETTABLE_KEYS)
+            )
         value = value[part]
     return value
 
@@ -78,7 +80,7 @@ def init(
 ) -> None:
     state = context.get(ctx)
     if state.store.exists() and not force:
-        raise ValidationError(f"{state.store.path} already exists", hint="Add --force to replace it.")
+        raise ValidationError("{path} already exists", hint="Add --force to replace it.", path=state.store.path)
     state.store.save(ConfigFile())
     state.output.success(_("Configuration written to {path}").format(path=state.store.path))
 
@@ -146,7 +148,7 @@ def secret_list(ctx: typer.Context) -> None:
 def secret_remove(ctx: typer.Context, name: str = typer.Argument(..., help=_("Secret name."))) -> None:
     state = context.get(ctx)
     if not state.store.remove_secret(name, state.profile):
-        raise NotFoundError(f"no secret named '{name}' in the file")
+        raise NotFoundError("no secret named '{name}' in the file", name=name)
     state.output.success(_("Secret {name} removed").format(name=name))
 
 

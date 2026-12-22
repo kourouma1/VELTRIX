@@ -10,7 +10,8 @@ from veltrix_cli.domain.scope import Scope, parse_expiry
 from veltrix_cli.domain.targets import parse_target
 from veltrix_cli.errors import ValidationError
 from veltrix_cli.i18n import _
-from veltrix_cli.services import investigations
+from veltrix_cli.paths import evidence_dir
+from veltrix_cli.services import evidence, investigations
 from veltrix_cli.services.audit import current_actor
 from veltrix_cli.services.investigations import Investigation
 
@@ -86,7 +87,9 @@ def list_cmd(
 ) -> None:
     state = context.get(ctx)
     if status is not None and status not in STATUSES:
-        raise ValidationError(f"unknown status '{status}'", hint=f"Use one of: {', '.join(STATUSES)}.")
+        raise ValidationError(
+            "unknown status '{status}'", hint="Use one of: {known}.", status=status, known=", ".join(STATUSES)
+        )
     with state.database.session() as session:
         items = investigations.list_all(session, status=status)
     if state.output.json:
@@ -143,6 +146,9 @@ def delete(
             raise typer.Exit(1)
     with state.database.session() as session:
         deleted = investigations.delete(session, ref)
+    with state.database.session() as session:
+        removed = evidence.prune(session, evidence_dir())
     state.output.success(_("{ref} deleted").format(ref=deleted))
+    state.output.detail(_("{count} evidence file(s) removed").format(count=removed))
     if state.output.json:
         state.output.data({"deleted": deleted})

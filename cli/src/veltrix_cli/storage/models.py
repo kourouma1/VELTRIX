@@ -4,7 +4,18 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Index, Integer, String, Text, TypeDecorator
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    TypeDecorator,
+    UniqueConstraint,
+)
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -137,8 +148,76 @@ class ObservationRow(Base):
     last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
     valid_until: Mapped[datetime | None] = mapped_column(UtcDateTime, nullable=True)
     extra: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    # raw response this fact was read from, when it can be told exactly (same URL); else see the run's evidence
+    evidence_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
 
     __table_args__ = (
         Index("ix_observations_investigation", "investigation_id", "entity_type", "entity_value"),
         Index("ix_observations_identity", "investigation_id", "plugin", "entity_value", "type"),
+    )
+
+
+class SequenceRow(Base):
+    """Counters for public numbers (evidence, notes): a number is never given twice, even after a deletion."""
+
+    __tablename__ = "sequences"
+
+    name: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class EvidenceRow(Base):
+    """A raw response received from a source during a run, stored as a file named by its SHA-256."""
+
+    __tablename__ = "evidence"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    number: Mapped[int] = mapped_column(Integer, unique=True, nullable=False)
+    investigation_id: Mapped[str] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False)
+    run_id: Mapped[str | None] = mapped_column(ForeignKey("collection_runs.id", ondelete="SET NULL"), nullable=True)
+    plugin: Mapped[str] = mapped_column(String(100), nullable=False)
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)  # http | dns
+    locator: Mapped[str] = mapped_column(String(2048), nullable=False)  # URL, or "name TYPE" for DNS
+    status: Mapped[int | None] = mapped_column(Integer, nullable=True)  # HTTP status
+    media_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    size: Mapped[int] = mapped_column(Integer, nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)  # of the stored content
+    original_sha256: Mapped[str] = mapped_column(String(64), nullable=False)  # of what the source sent
+    redacted: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    retrieved_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+
+    @property
+    def ref(self) -> str:
+        return f"EV-{self.number:06d}"
+
+    __table_args__ = (
+        Index("ix_evidence_investigation", "investigation_id", "retrieved_at"),
+        Index("ix_evidence_sha256", "sha256"),
+    )
+
+
+class AnnotationRow(Base):
+    """A note or a hypothesis of the analyst. Never an observed fact."""
+
+    __tablename__ = "annotations"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    number: Mapped[int] = mapped_column(Integer, nullable=False)  # one counter per kind: N-0001, H-0001
+    investigation_id: Mapped[str] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)  # note | hypothesis
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    about: Mapped[str | None] = mapped_column(String(2100), nullable=True)  # entity id, e.g. domain:example.org
+    status: Mapped[str | None] = mapped_column(String(16), nullable=True)  # hypotheses: open | supported | refuted
+    status_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    author: Mapped[str] = mapped_column(String(200), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=_now)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=_now, onupdate=_now)
+
+    @property
+    def ref(self) -> str:
+        return f"{'H' if self.kind == 'hypothesis' else 'N'}-{self.number:04d}"
+
+    __table_args__ = (
+        Index("ix_annotations_investigation", "investigation_id", "kind"),
+        UniqueConstraint("kind", "number", name="uq_annotations_kind_number"),
     )

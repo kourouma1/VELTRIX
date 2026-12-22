@@ -53,7 +53,9 @@ def _public_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> N
         return
     if not address.is_global or address.is_multicast:
         raise ValidationError(
-            f"{address} is not a public address", hint="Private, local and reserved addresses identify nothing public."
+            "{address} is not a public address",
+            hint="Private, local and reserved addresses identify nothing public.",
+            address=address,
         )
 
 
@@ -65,7 +67,7 @@ def normalize_domain(value: str, *, allow_wildcard: bool = False) -> str:
     try:
         ascii_name = name.encode("idna").decode("ascii")
     except UnicodeError as exc:
-        raise ValidationError(f"'{value}' is not a valid domain name") from exc
+        raise ValidationError("'{value}' is not a valid domain name", value=value) from exc
     labels = ascii_name.split(".")
     if (
         len(ascii_name) > 253
@@ -73,9 +75,13 @@ def normalize_domain(value: str, *, allow_wildcard: bool = False) -> str:
         or not all(_LABEL.match(label) for label in labels)
         or not _TLD.match(labels[-1])
     ):
-        raise ValidationError(f"'{value}' is not a valid domain name", hint="Expected a name such as example.org.")
+        raise ValidationError(
+            "'{value}' is not a valid domain name", hint="Expected a name such as example.org.", value=value
+        )
     if any(ascii_name == suffix or ascii_name.endswith("." + suffix) for suffix in LOCAL_SUFFIXES):
-        raise ValidationError(f"'{value}' is a local or internal name", hint="Only public names can be investigated.")
+        raise ValidationError(
+            "'{value}' is a local or internal name", hint="Only public names can be investigated.", value=value
+        )
     return ("*." if wildcard else "") + ascii_name
 
 
@@ -90,17 +96,20 @@ def normalize(target_type: TargetType, value: str) -> str:  # noqa: PLR0912 (one
             try:
                 address = ipaddress.ip_address(raw)
             except ValueError as exc:
-                raise ValidationError(f"'{value}' is not an IP address") from exc
+                raise ValidationError("'{value}' is not an IP address", value=value) from exc
             _public_address(address)
             return address.compressed
         case TargetType.CIDR:
             try:
                 network = ipaddress.ip_network(raw, strict=False)
             except ValueError as exc:
-                raise ValidationError(f"'{value}' is not a network (CIDR)") from exc
+                raise ValidationError("'{value}' is not a network (CIDR)", value=value) from exc
             if network.prefixlen < MIN_PREFIX[network.version]:
                 raise ValidationError(
-                    f"{network} is too wide", hint=f"The widest accepted network is a /{MIN_PREFIX[network.version]}."
+                    "{network} is too wide",
+                    hint="The widest accepted network is a /{prefix}.",
+                    network=network,
+                    prefix=MIN_PREFIX[network.version],
                 )
             _public_address(network.network_address)
             _public_address(network.broadcast_address)
@@ -108,14 +117,14 @@ def normalize(target_type: TargetType, value: str) -> str:  # noqa: PLR0912 (one
         case TargetType.EMAIL:
             local, sep, domain = raw.rpartition("@")
             if not sep or not _EMAIL_LOCAL.match(local) or ".." in local or len(raw) > 254:
-                raise ValidationError(f"'{value}' is not a valid email address")
+                raise ValidationError("'{value}' is not a valid email address", value=value)
             return f"{local}@{normalize_domain(domain)}"
         case TargetType.URL:
             parts = urlsplit(raw)
             if parts.scheme not in ("http", "https"):
-                raise ValidationError(f"'{value}': only http and https URLs are accepted")
+                raise ValidationError("'{value}': only http and https URLs are accepted", value=value)
             if parts.username or parts.password:
-                raise ValidationError(f"'{value}': URLs with credentials are refused")
+                raise ValidationError("'{value}': URLs with credentials are refused", value=value)
             host = parts.hostname or ""
             try:
                 _public_address(ipaddress.ip_address(host))
@@ -125,7 +134,9 @@ def normalize(target_type: TargetType, value: str) -> str:  # noqa: PLR0912 (one
         case TargetType.USERNAME:
             if not _USERNAME.match(raw):
                 raise ValidationError(
-                    f"'{value}' is not a valid username", hint="2 to 64 letters, digits, dots, dashes or underscores."
+                    "'{value}' is not a valid username",
+                    hint="2 to 64 letters, digits, dots, dashes or underscores.",
+                    value=value,
                 )
             return raw
 
@@ -139,7 +150,7 @@ def parse_target(text: str) -> Target:
     detected = detect(text)
     if detected is None:
         raise ValidationError(
-            f"cannot tell the type of '{text}'", hint="Prefix it with its type, for example username:jdoe."
+            "cannot tell the type of '{text}'", hint="Prefix it with its type, for example username:jdoe.", text=text
         )
     return Target(detected, normalize(detected, text))
 

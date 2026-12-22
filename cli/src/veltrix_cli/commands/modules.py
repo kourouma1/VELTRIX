@@ -53,7 +53,7 @@ def list_cmd(ctx: typer.Context) -> None:
 def info(ctx: typer.Context, name: str = typer.Argument(..., help=_("Module name, e.g. domain."))) -> None:
     module = find(name)
     if module is None:
-        raise NotFoundError(f"unknown module '{name}'", hint="See `veltrix modules list`.")
+        raise NotFoundError("unknown module '{name}'", hint="See `veltrix modules list`.", name=name)
     plugins = _providers(ctx).get(module.name, [])
     output = context.get(ctx).output
     status = _status(plugins, module.command)

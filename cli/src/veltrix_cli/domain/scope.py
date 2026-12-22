@@ -36,7 +36,7 @@ class Scope:
         if not self.targets:
             raise ValidationError("the scope needs at least one target")
         if len(self.targets) > MAX_TARGETS:
-            raise ValidationError(f"a scope holds {MAX_TARGETS} targets at most")
+            raise ValidationError("a scope holds {count} targets at most", count=MAX_TARGETS)
         if self.expires_at.tzinfo is None:
             raise ValidationError("the expiry date needs a time zone")
 
@@ -90,7 +90,7 @@ def parse_expiry(text: str, now: datetime | None = None) -> datetime:
                 expires = datetime.fromisoformat(text.strip())
         except ValueError:
             raise ValidationError(
-                f"'{text}' is not an expiry", hint="Use a duration (30d, 12h, 2w) or a date (2027-01-31)."
+                "'{text}' is not an expiry", hint="Use a duration (30d, 12h, 2w) or a date (2027-01-31).", text=text
             ) from None
         if expires.tzinfo is None:
             expires = expires.replace(tzinfo=UTC)

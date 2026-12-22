@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.3.0.** This version provides:
+**Status: version 0.4.0.** This version provides:
 
 - the configuration, profiles and secrets;
 - investigations and their authorized scope;
@@ -13,12 +13,14 @@ API server and no database server.
   subdomains, reverse DNS, RDAP IP, email DNS configuration);
 - the stored observations;
 - **entities and relations** computed from the observations, observed and inferred kept apart;
+- **evidence**: every raw response received from a source, kept with its SHA-256 hash and
+  verifiable at any time;
+- **notes and hypotheses** of the analyst, kept apart from the facts;
 - **reports** in JSON, Markdown and HTML, built from the stored data;
 - an interactive console with a start-up banner;
-- help in English and French.
+- help, messages and errors in English and French.
 
-Evidence storage (raw responses with hashes) is not implemented yet. See
-[Limitations](#limitations-of-this-version).
+See [Limitations](#limitations-of-this-version).
 
 ## Architecture decision
 
@@ -106,10 +108,13 @@ The language is chosen in this order:
 3. the `language` setting of the profile (`veltrix config set language fr`);
 4. the system locale (`LC_ALL`, `LC_MESSAGES`, `LANG`).
 
-Some texts stay in English:
+Errors are translated too, including the usage errors Typer prints itself ("No such option",
+"Missing argument"…). Some texts stay in English on purpose:
 
-- the validation errors raised by the domain layer, for example "outside the authorized scope";
-- a few usage errors printed by Typer itself, for example "No such option".
+- in JSON mode (`--json`), the `error` and `hint` fields, so scripts get a stable wording;
+- the errors of the network layer and of plugins, stored with the runs as data (for example
+  "crt.sh answered HTTP 502");
+- an unusual Typer error whose wording is not in the translation table.
 
 ## Commands
 
@@ -124,6 +129,9 @@ Some texts stay in English:
 | `veltrix runs list [REF]` | History of collection runs, failures included. |
 | `veltrix entities list [REF] [--type]` | Entities: the targets and what their observations point to. |
 | `veltrix relations list [REF] [--kind observed\|inferred] [--dot]` | Relations with their evidence; `--dot` prints a Graphviz graph. |
+| `veltrix evidence list \| show \| export \| verify` | Raw source responses with their hash; `verify` recomputes every hash. |
+| `veltrix note add \| list \| remove` | Notes of the analyst. |
+| `veltrix hypothesis add \| list \| set \| remove` | Hypotheses of the analyst, with a status and a reason. |
 | `veltrix report [REF] [-F html\|md\|json] [-f FILE] [--force]` | Investigation report from the stored data. |
 | `veltrix modules list \| info` | The 12 intelligence domains and the plugins that provide them. |
 | `veltrix plugins list \| info \| check \| enable \| disable` | Installed plugins. `check` runs their health check and can contact their sources. |
@@ -310,6 +318,57 @@ nothing extra is stored, so it always matches the observed facts.
     nothing about any pair of them.
 - **No hypothesis is generated automatically.** Interpreting the graph is the analyst's work.
 
+## Evidence
+
+```sh
+veltrix evidence list INV-0001
+veltrix evidence show EV-000013                # metadata only
+veltrix evidence export EV-000013 -f rdap.json # content, after checking its hash
+veltrix evidence verify INV-0001               # exit code 7 if a file is missing or modified
+```
+
+During `collect`, the HTTP and DNS clients given to each plugin are wrapped by recorders. Every
+response the plugin receives is kept as **evidence**, failed ones included (a crt.sh 404 page is
+evidence that the source failed):
+
+- **Storage.** One file per content, named by its SHA-256, in the `evidence` folder of the data
+  directory (folders 0700, files 0600). Identical contents share one file.
+- **Metadata.** Number (`EV-000001`, never given twice), plugin, run, URL or DNS query, HTTP
+  status, media type, size, retrieval time.
+- **DNS answers** are kept in a readable text form: query, result (`answer`, `nodata`,
+  `nxdomain`), TTL and records. The resolver used is not written down.
+- **Links.** An observation read from an HTTP document is linked to that response (same URL).
+  Otherwise, the evidence of an observation is the set of responses of the run that produced it.
+- **Redaction.** A plugin may remove data it must not keep before storage. The RDAP plugins
+  remove contact entities (registrants, administrative, technical and abuse contacts): only the
+  registrar stays, as in the observations. The evidence is then marked `redacted`: `sha256` is
+  the hash of the stored content and `original_sha256` the hash of what the source sent.
+- **Limits.** At most 50 responses and 30 MB per run; beyond that, responses are not kept and a
+  warning is logged.
+- **Turning it off.** `veltrix config set store_evidence false`.
+- **Deletion.** Deleting an investigation removes its evidence, and the files no other
+  investigation uses.
+- **Audit.** `evidence.export` and `evidence.verify` write an audit event.
+
+## Notes and hypotheses
+
+```sh
+veltrix note add INV-0001 -m "Scope confirmed by the client on 2026-12-20"
+veltrix hypothesis add INV-0001 -m "Both domains have one operator" --about domain:example.org
+veltrix hypothesis set H-0001 --status supported --reason "Same registrar and name servers (EV-000006)"
+veltrix hypothesis list INV-0001 --status open
+```
+
+- A **note** records context, a decision or a lead (`N-0001`).
+- A **hypothesis** is a possible explanation to test (`H-0001`). Its status is `open`,
+  `supported` or `refuted`; `supported` and `refuted` need a reason, which should cite the
+  evidence.
+- A supported hypothesis **stays a hypothesis**. It never becomes an observed fact, and nothing in
+  the observations or the graph changes.
+- In JSON, they are labelled `analyst_note` and `analyst_hypothesis`.
+- The audit trail records each addition, status change and removal, with the number but never
+  the text.
+
 ## Reports
 
 ```sh
@@ -326,6 +385,8 @@ A report holds only stored data:
 - the observed facts, grouped by entity, with source and confidence;
 - the entities;
 - the observed relations, then the inferred ones in a separate section headed "to verify";
+- the hypotheses, in a section headed "analyst assessments, not facts", then the notes;
+- the evidence, with the full SHA-256 of each response;
 - the limitations of the collection.
 
 Safety of the files:
@@ -369,7 +430,9 @@ The following actions write an append-only event to the local database:
 - each creation, closure and deletion of an investigation;
 - each collection;
 - each refused collection;
-- each generated report.
+- each generated report;
+- each evidence export and verification;
+- each note or hypothesis added, changed or removed.
 
 An event holds the time, system user, action, reference, result and details. The details keep
 counts and kinds, never target values, so the trail can be shared without revealing the scope.
@@ -392,6 +455,7 @@ fails if the file holds secrets and other users can read it.
 | `color` | `auto`, `always`, `never` | `auto` |
 | `log_level` | `debug`, `info`, `warning`, `error` | `warning` |
 | `database_url` | `sqlite:///…` or `postgresql://…` (empty to reset) | local SQLite |
+| `store_evidence` | `true`, `false` | `true` |
 | `network.timeout_seconds` | 0 to 120 | `10` |
 | `network.user_agent` | text | `VELTRIX-OSINT-CLI` |
 
@@ -451,12 +515,14 @@ my-plugin = "my_package.plugin:MyPlugin"
 | `validate(target, context)` | refuse a target or configuration it cannot use |
 | `execute(target, context)` | return `Observation`s, each with its source, source URL, collection time, confidence, confidence reason and validity |
 | `health_check(context)` | tell whether it can work now |
+| `redact_evidence(url, body)` | optional: remove data that must not be kept from a raw response before it is stored |
 
 **`PluginContext`** gives the plugin:
 
 - its secrets, and only those it declared;
 - the timeout and the User-Agent;
-- the guarded `http` and `dns` clients;
+- the guarded `http` and `dns` clients (during `collect`, wrapped so that their responses are
+  kept as evidence);
 - a private `cache_dir`.
 
 A plugin that fails to import, or does not respect the contract, is reported by `plugins list`
@@ -474,7 +540,7 @@ module.
 | 4 | Object not found |
 | 5 | Invalid value or refused action (target, scope, setting, missing confirmation) |
 | 6 | Database error |
-| 7 | `doctor` or `plugins check` found a failing check |
+| 7 | `doctor`, `plugins check` or `evidence verify` found a failing check |
 | 8 | `collect` ran, but at least one plugin run failed |
 | 130 | Interrupted (Ctrl+C) |
 
@@ -484,7 +550,9 @@ module.
   `~/.local/share/veltrix/veltrix.db` on Linux. It is owner-only (0600), and so are the cache
   directories (0700).
 - **Schema.** It is migrated automatically on first use, or with `veltrix db upgrade`.
-  Revision `0002` adds the runs and the observations.
+  Revision `0002` adds the runs and the observations; `0003` adds the evidence, the notes and
+  hypotheses, and the counters of public numbers.
+- **Evidence files.** In the `evidence` folder of the data directory, one file per SHA-256.
 - **PostgreSQL.** `postgresql://` URLs are accepted by the configuration, but the PostgreSQL
   driver is not a dependency yet.
 
@@ -515,13 +583,15 @@ placeholders.
 - **Collection coverage.** Only domains, IPs and email addresses. There are no modules yet for
   people, social networks, images, documents, threats, technologies or geography.
 - **Not implemented yet:**
-  - evidence storage (raw responses with hashes) and analyst annotations or hypotheses;
+  - signed or timestamped evidence: the hashes prove a file was not modified after storage,
+    not when it was received;
   - PDF reports (print the HTML report instead);
   - a connected mode (API) and workers: everything runs locally and in sequence.
 - **Correlation.** Entities are matched by their exact normalized value. There is no fuzzy
   matching, and an inferred relation only means two entities share one resource.
 - **crt.sh.** The public service is often overloaded and can fail for a while.
-- **Language.** Validation errors are still in English when the language is French.
+- **Evidence.** DNS answers are kept in a text form, not as raw DNS packets. A response cut by
+  the per-run limits is not kept.
 - **Secrets.** In the configuration file they are protected by file permissions, not
   encrypted.
 - **Network.** DNS rebinding is reduced but not fully excluded (see the network policy).

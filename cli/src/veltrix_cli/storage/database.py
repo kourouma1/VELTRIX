@@ -36,7 +36,7 @@ class Database:
         try:
             self.engine: Engine = create_engine(self.url, future=True)
         except (SQLAlchemyError, ModuleNotFoundError) as exc:
-            raise StorageError(f"cannot open the database: {exc}") from exc
+            raise StorageError("cannot open the database: {details}", details=exc) from exc
         if self.engine.dialect.name == "sqlite":
             event.listen(self.engine, "connect", _sqlite_pragmas)
             path = self.engine.url.database
@@ -59,7 +59,7 @@ class Database:
         try:
             command.upgrade(_alembic_config(self.url), "head")
         except (SQLAlchemyError, OSError) as exc:
-            raise StorageError(f"cannot migrate the database: {exc}") from exc
+            raise StorageError("cannot migrate the database: {details}", details=exc) from exc
         if self.engine.dialect.name == "sqlite" and self.engine.url.database not in (None, ":memory:"):
             Path(str(self.engine.url.database)).chmod(0o600)
 
@@ -71,7 +71,7 @@ class Database:
             session.commit()
         except SQLAlchemyError as exc:
             session.rollback()
-            raise StorageError(f"database error: {exc.__class__.__name__}") from exc
+            raise StorageError("database error: {name}", name=exc.__class__.__name__) from exc
         except BaseException:
             session.rollback()
             raise

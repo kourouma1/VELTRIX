@@ -7,9 +7,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from veltrix_cli.errors import NotFoundError
-from veltrix_cli.services.investigations import parse_ref
-from veltrix_cli.storage.models import CollectionRunRow, InvestigationRow, ObservationRow
+from veltrix_cli.services.investigations import get_row
+from veltrix_cli.storage.models import CollectionRunRow, ObservationRow
 
 
 @dataclass(frozen=True)
@@ -48,11 +47,7 @@ class StoredRun:
 
 
 def _investigation_id(session: Session, ref: str) -> str:
-    number = parse_ref(ref)
-    found = session.scalar(select(InvestigationRow.id).where(InvestigationRow.number == number))
-    if found is None:
-        raise NotFoundError(f"investigation INV-{number:04d} does not exist")
-    return found
+    return get_row(session, ref).id
 
 
 def list_observations(
