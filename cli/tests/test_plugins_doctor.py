@@ -85,9 +85,11 @@ def test_builtin_plugins_provide_three_modules(run_json) -> None:  # type: ignor
     assert code == 0 and len(data) == 12
     available = {m["name"]: m["plugins"] for m in data if m["status"] == "available"}
     assert available == {
-        "domain": ["dns-records", "rdap-domain"],
+        "domain": ["ct-subdomains", "dns-records", "rdap-domain"],
         "email": ["email-auth"],
         "ip": ["rdap-ip", "reverse-dns"],
+        "relationship": ["veltrix relations"],
+        "reporting": ["veltrix report"],
     }
     assert run_json("modules", "info", "nope")[0] == ExitCode.NOT_FOUND
 

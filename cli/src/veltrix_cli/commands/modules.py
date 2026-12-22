@@ -22,11 +22,11 @@ def _providers(ctx: typer.Context) -> dict[str, list[str]]:
     return providers
 
 
-def _status(plugins: list[str]) -> str:
-    return "available" if plugins else "not implemented"
+def _status(plugins: list[str], command: str | None) -> str:
+    return "available" if plugins or command else "not implemented"
 
 
-@app.command("list", help=_("List the modules. A module is available only when an enabled plugin provides it."))
+@app.command("list", help=_("List the modules. A collection module is available when an enabled plugin provides it."))
 @handle_errors
 def list_cmd(ctx: typer.Context) -> None:
     state = context.get(ctx)
@@ -35,8 +35,8 @@ def list_cmd(ctx: typer.Context) -> None:
         {
             "name": m.name,
             "title": _(m.title),
-            "status": _status(providers.get(m.name, [])),
-            "plugins": providers.get(m.name, []),
+            "status": _status(providers.get(m.name, []), m.command),
+            "plugins": providers.get(m.name, []) or ([m.command] if m.command else []),
             "description": _(m.description),
         }
         for m in MODULES
@@ -56,7 +56,7 @@ def info(ctx: typer.Context, name: str = typer.Argument(..., help=_("Module name
         raise NotFoundError(f"unknown module '{name}'", hint="See `veltrix modules list`.")
     plugins = _providers(ctx).get(module.name, [])
     output = context.get(ctx).output
-    status = _status(plugins)
+    status = _status(plugins, module.command)
     output.record(
         {
             "name": module.name,
@@ -64,5 +64,6 @@ def info(ctx: typer.Context, name: str = typer.Argument(..., help=_("Module name
             "description": _(module.description),
             "status": status if output.json else _(status),
             "plugins": plugins,
+            "command": module.command,
         }
     )

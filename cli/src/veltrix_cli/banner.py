@@ -61,7 +61,7 @@ def gather_stats(database_url: str | None, disabled: list[str]) -> BannerStats:
         plugins, _failures = discover(disabled)
         enabled = [p for p in plugins if p.enabled]
         plugin_count: int | None = len(enabled)
-        available: int | None = len({p.module for p in enabled})
+        available: int | None = len({p.module for p in enabled} | {m.name for m in MODULES if m.command})
     except Exception:  # the banner never fails the start-up
         plugin_count = available = None
     return BannerStats(plugin_count, available, _active_investigations(database_url))

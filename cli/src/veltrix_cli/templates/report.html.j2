@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+{% set inv = data.investigation %}
+{% set s = data.summary %}
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="{{ csp }}">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ inv.ref }} — {{ inv.name }} · VELTRIX OSINT</title>
+<style>
+  :root { --bg:#0b0d10; --panel:#12161b; --line:#232a33; --text:#e6e9ee; --muted:#9aa4b2; --gold:#f5c518; --warn:#f59e0b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width:1200px; margin:0 auto; padding:32px 24px 64px; }
+  header { border-bottom:2px solid var(--gold); padding-bottom:16px; margin-bottom:24px; }
+  .brand { font:600 12px/1 ui-monospace, monospace; letter-spacing:.2em; color:var(--gold); text-transform:uppercase; }
+  h1 { margin:8px 0 4px; font-size:26px; }
+  h2 { margin:36px 0 12px; font-size:18px; color:var(--gold); border-bottom:1px solid var(--line); padding-bottom:6px; }
+  h3 { margin:20px 0 8px; font:600 14px ui-monospace, monospace; }
+  .meta, .note { color:var(--muted); font-size:13px; }
+  .alert { border:1px solid var(--warn); border-left-width:4px; padding:10px 14px; border-radius:6px; margin:16px 0; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .card b { display:block; font-size:24px; color:var(--gold); }
+  table { width:100%; border-collapse:collapse; margin:8px 0 4px; font-size:13px; }
+  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; overflow-wrap:anywhere; }
+  th { color:var(--muted); font-weight:600; background:var(--panel); }
+  td.mono, .mono { font-family:ui-monospace, monospace; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; border:1px solid var(--line); }
+  .tag.success { color:#4ade80; border-color:#14532d; } .tag.failed { color:#f87171; border-color:#7f1d1d; }
+  .tag.inferred { color:var(--warn); border-color:#78350f; }
+  a { color:var(--gold); }
+  ul { padding-left:20px; }
+  footer { margin-top:48px; color:var(--muted); font-size:12px; border-top:1px solid var(--line); padding-top:12px; }
+  @media print {
+    :root { --bg:#fff; --panel:#f3f4f6; --line:#d1d5db; --text:#111; --muted:#4b5563; --gold:#8a6d00; }
+    main { max-width:none; padding:0; } h2 { break-after:avoid; } tr { break-inside:avoid; }
+  }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">VELTRIX OSINT · {{ _("Investigation report") }}</div>
+  <h1>{{ inv.ref }} — {{ inv.name }}</h1>
+  <div class="meta">{{ _("Generated") }} {{ data.report.generated_at | when }} · {{ data.report.generator }}</div>
+</header>
+
+{% if not data.report.complete %}
+<div class="alert">{{ _("Incomplete report") }} — {{ _("some limits were reached; see the JSON export.") }}</div>
+{% endif %}
+
+<h2>{{ _("Scope") }}</h2>
+<table>
+  <tr><th>{{ _("Owner") }}</th><td>{{ inv.owner }}</td></tr>
+  <tr><th>{{ _("Purpose") }}</th><td>{{ inv.purpose }}</td></tr>
+  <tr><th>{{ _("Status") }}</th><td>{{ _(inv.status) }}</td></tr>
+  <tr><th>{{ _("Methods") }}</th><td>{{ inv.methods | join(", ") }}</td></tr>
+  <tr><th>{{ _("Targets") }}</th><td class="mono">{{ inv.targets | join(", ") }}</td></tr>
+  <tr><th>{{ _("Created") }}</th><td>{{ inv.created_at | when }}</td></tr>
+  <tr><th>{{ _("Expires") }}</th><td>{{ inv.expires_at | when }}</td></tr>
+</table>
+
+<h2>{{ _("Summary") }}</h2>
+<div class="cards">
+  <div class="card"><b>{{ s.observations }}</b>{{ _("Observations") }}</div>
+  <div class="card"><b>{{ s.entities }}</b>{{ _("Entities") }}</div>
+  <div class="card"><b>{{ s.observed_relations }}</b>{{ _("Observed relations") }}</div>
+  <div class="card"><b>{{ s.inferred_relations }}</b>{{ _("Inferred relations") }}</div>
+  <div class="card"><b>{{ s.runs }}</b>{{ _("Collection runs") }}</div>
+</div>
+
+<h2>{{ _("Collection runs") }}</h2>
+{% if data.runs %}
+<table>
+  <tr><th>{{ _("Started") }}</th><th>{{ _("Plugin") }}</th><th>{{ _("Target") }}</th><th>{{ _("Status") }}</th><th>{{ _("Observations") }}</th><th>{{ _("Error") }}</th></tr>
+  {% for r in data.runs %}
+  <tr><td>{{ r.started_at | when }}</td><td class="mono">{{ r.plugin }}</td><td class="mono">{{ r.target }}</td>
+      <td><span class="tag {{ r.status }}">{{ _(r.status) }}</span></td><td>{{ r.observations }}</td><td>{{ r.error or "" }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="note">{{ _("None.") }}</p>{% endif %}
+
+<h2>{{ _("Observed facts") }}</h2>
+{% for entity, facts in data.observations.items() %}
+<h3>{{ entity }}</h3>
+<table>
+  <tr><th>{{ _("Type") }}</th><th>{{ _("Value") }}</th><th>{{ _("Source") }}</th><th>{{ _("Confidence") }}</th><th>{{ _("Last seen") }}</th></tr>
+  {% for f in facts %}
+  <tr><td class="mono">{{ f.type }}</td><td class="mono">{{ f.value }}</td>
+      <td>{% if f.source_url %}<a href="{{ f.source_url }}" rel="noreferrer noopener">{{ f.source }}</a>{% else %}{{ f.source }}{% endif %}</td>
+      <td title="{{ f.confidence_reason or '' }}">{{ confidence(f.confidence) }}</td><td>{{ f.last_seen_at | when }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="note">{{ _("None.") }}</p>{% endfor %}
+
+<h2>{{ _("Entities") }}</h2>
+{% if data.entities %}
+<table>
+  <tr><th>{{ _("Type") }}</th><th>{{ _("Value") }}</th><th>{{ _("Origin") }}</th><th>{{ _("In scope") }}</th><th>{{ _("Observations") }}</th></tr>
+  {% for e in data.entities %}
+  <tr><td>{{ e.type }}</td><td class="mono">{{ e.value }}</td><td>{{ _(e.origin) }}</td><td>{{ yes_no(e.in_scope) }}</td><td>{{ e.observations }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="note">{{ _("None.") }}</p>{% endif %}
+
+{% macro relations(items, reasons) %}
+{% if items %}
+<table>
+  <tr><th>{{ _("From") }}</th><th>{{ _("Relation") }}</th><th>{{ _("To") }}</th><th>{{ _("Confidence") }}</th><th>{{ _("Evidence") }}</th>{% if reasons %}<th>{{ _("Why") }}</th>{% endif %}</tr>
+  {% for r in items %}
+  <tr><td class="mono">{{ r.source }}</td><td>{% if reasons %}<span class="tag inferred">{{ r.relation }}</span>{% else %}{{ r.relation }}{% endif %}</td>
+      <td class="mono">{{ r.target }}</td><td>{{ "%.1f" | format(r.confidence) }}</td><td>{{ r.evidence | length }}</td>
+      {% if reasons %}<td>{{ r.reason }}</td>{% endif %}</tr>
+  {% endfor %}
+</table>
+{% else %}<p class="note">{{ _("None.") }}</p>{% endif %}
+{% endmacro %}
+
+<h2>{{ _("Observed relations") }}</h2>
+{{ relations(data.relations.observed, false) }}
+
+<h2>{{ _("Inferred relations — to verify") }}</h2>
+<p class="note">{{ _("Calculated from several observed facts. They are leads, not findings.") }}</p>
+{{ relations(data.relations.inferred, true) }}
+
+<h2>{{ _("Limitations") }}</h2>
+<ul>{% for item in data.limitations %}<li>{{ item }}</li>{% endfor %}</ul>
+
+<footer>{{ _("Generated from the data stored by VELTRIX OSINT. For authorized investigations only.") }}</footer>
+</main>
+</body>
+</html>

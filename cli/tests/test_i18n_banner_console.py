@@ -31,6 +31,8 @@ def _literals() -> set[str]:
                 and isinstance(node.args[0].value, str)
             ):
                 found.add(node.args[0].value)
+    for path in SOURCE.rglob("*.j2"):  # report templates call _("...") too
+        found |= set(re.findall(r'_\("((?:[^"\\]|\\.)*)"\)', path.read_text(encoding="utf-8")))
     return found
 
 

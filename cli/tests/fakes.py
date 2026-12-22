@@ -34,7 +34,7 @@ class FakeHttp:
     pages: dict[str, tuple[int, Any]] = field(default_factory=dict)
     asked: list[str] = field(default_factory=list)
 
-    def get_json(self, url: str) -> HttpResponse:
+    def get_json(self, url: str, **_limits: object) -> HttpResponse:
         self.asked.append(url)
         if url not in self.pages:
             raise NetworkError(f"unexpected URL {url}")
@@ -94,6 +94,49 @@ class GarbagePlugin(EchoPlugin):
             Observation("ok.kind", "", "synthetic", None, NOW),
             Observation("ok.kind", "kept", "synthetic", "http://insecure.example/", NOW, confidence=7.0),
         ]
+
+
+HOSTILE = "<script>alert(1)</script> [x](https://evil.example) | # pipe"
+FACTS: dict[str, list[tuple[str, str]]] = {
+    "example.org": [
+        ("dns.a", "192.0.2.10"),
+        ("dns.ns", "ns1.example.com."),
+        ("dns.mx", "10 mail.example.org."),
+        ("ct.subdomain", "example.org"),  # crt.sh lists the domain itself: no self-relation
+        ("ct.subdomain", "www.example.org"),
+        ("rdap.registrar", "Example Registrar, Inc."),
+        ("dns.txt", HOSTILE),
+    ],
+    "example.net": [
+        ("dns.a", "192.0.2.10"),
+        ("dns.ns", "ns1.example.com."),
+        ("dns.mx", "0 ."),  # null MX: no mail server
+    ],
+    "198.51.100.7": [("rdap.network_name", "TEST-NET-2"), ("dns.ptr", "host.example.org.")],
+}
+
+
+class GraphPlugin(Plugin):
+    name: ClassVar[str] = "graphy"
+    version: ClassVar[str] = "1.0.0"
+    description: ClassVar[str] = "Synthetic"
+    author: ClassVar[str] = "tests"
+    module: ClassVar[str] = "domain"
+    supported_targets: ClassVar[frozenset[TargetType]] = frozenset({TargetType.DOMAIN, TargetType.IP})
+
+    def validate(self, target: Target, context: PluginContext) -> None:
+        return None
+
+    def execute(self, target: Target, context: PluginContext) -> list[Observation]:
+        return [
+            Observation(
+                kind, value, "synthetic", "https://source.example/x", NOW, confidence=0.9, confidence_reason="r"
+            )
+            for kind, value in FACTS.get(target.value, [])
+        ]
+
+    def health_check(self, context: PluginContext) -> Health:
+        return Health(HealthStatus.OK, "fine")
 
 
 def entry_points(*classes: type[Plugin]) -> list[EntryPoint]:

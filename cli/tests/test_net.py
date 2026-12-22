@@ -73,9 +73,14 @@ def test_safe_redirect_followed_and_loop_bounded() -> None:
 
 
 def test_size_limit_and_invalid_json() -> None:
-    big = client(lambda request: httpx.Response(200, content=b"x" * 2000), max_bytes=1000)
+    big = client(lambda request: httpx.Response(200, content=b'"' + b"x" * 2000 + b'"'), max_bytes=1000)
     with pytest.raises(NetworkError, match="larger"):
         big.get_json("https://rdap.example/big")
+    # a plugin may raise the limit for one request, but never past the ceiling
+    assert big.get_json("https://rdap.example/big", max_bytes=5000, timeout=30).status == 200
+    huge = client(lambda request: httpx.Response(200, content=b"x" * 21_000_000))
+    with pytest.raises(NetworkError, match="20000000"):
+        huge.get_json("https://rdap.example/huge", max_bytes=10**9)
     with pytest.raises(NetworkError, match="invalid JSON"):
         client(lambda request: httpx.Response(200, content=b"{oops")).get_json("https://rdap.example/x")
 

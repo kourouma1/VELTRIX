@@ -7,11 +7,13 @@ from typing import Annotated
 
 import typer
 
-from veltrix_cli.commands import audit, config, db, investigation, modules, observations, plugins
+from veltrix_cli.commands import audit, config, db, graph, investigation, modules, observations, plugins
 from veltrix_cli.commands.collect import HELP as COLLECT_HELP
 from veltrix_cli.commands.collect import collect
 from veltrix_cli.commands.doctor import HELP as DOCTOR_HELP
 from veltrix_cli.commands.doctor import doctor
+from veltrix_cli.commands.report import HELP as REPORT_HELP
+from veltrix_cli.commands.report import report
 from veltrix_cli.commands.version import HELP as VERSION_HELP
 from veltrix_cli.commands.version import version
 from veltrix_cli.config.model import ColorMode, LogLevel, OutputFormat
@@ -38,9 +40,12 @@ app = typer.Typer(
 app.command("version", help=VERSION_HELP)(version)
 app.command("doctor", help=DOCTOR_HELP)(doctor)
 app.command("collect", help=COLLECT_HELP)(collect)
+app.command("report", help=REPORT_HELP)(report)
 app.add_typer(investigation.app, name="investigation")
 app.add_typer(observations.app, name="observations")
 app.add_typer(observations.runs_app, name="runs")
+app.add_typer(graph.entities_app, name="entities")
+app.add_typer(graph.relations_app, name="relations")
 app.add_typer(modules.app, name="modules")
 app.add_typer(plugins.app, name="plugins")
 app.add_typer(audit.app, name="audit")

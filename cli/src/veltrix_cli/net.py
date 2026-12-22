@@ -23,6 +23,7 @@ import httpx
 from veltrix_cli.errors import NetworkError
 
 MAX_BYTES = 2_000_000
+MAX_BYTES_CEILING = 20_000_000  # no plugin may ask for more, whatever its source
 MAX_REDIRECTS = 3
 REDIRECT_CODES = {301, 302, 303, 307, 308}
 
@@ -104,20 +105,25 @@ class SafeHttpClient:
                 self._sleep(wait)
             self._last[host] = time.monotonic()
 
-    def get_json(self, url: str) -> HttpResponse:
-        """GET a JSON document. 4xx/5xx come back with `data=None`; policy and transport errors raise."""
+    def get_json(self, url: str, *, max_bytes: int | None = None, timeout: float | None = None) -> HttpResponse:
+        """GET a JSON document. 4xx/5xx come back with `data=None`; policy and transport errors raise.
+
+        A plugin may ask for a larger response or a longer wait for a slow source, within bounds.
+        """
+        limit = min(max_bytes or self._max_bytes, MAX_BYTES_CEILING)
+        wait = min(timeout, 120.0) if timeout else None
         for _ in range(MAX_REDIRECTS + 1):
             host = check_public_url(url, self._resolve)
             self._pace(host)
             try:
-                with self._client.stream("GET", url) as response:
+                with self._client.stream("GET", url, timeout=wait or self._client.timeout) as response:
                     if response.status_code in REDIRECT_CODES:
                         location = response.headers.get("location")
                         if not location:
                             raise NetworkError(f"redirect without a location from {host}")
                         url = urljoin(url, location)
                         continue
-                    body = self._read(response)
+                    body = self._read(response, limit)
             except httpx.TimeoutException as exc:
                 raise NetworkError(f"{host} did not answer in time") from exc
             except httpx.HTTPError as exc:
@@ -130,13 +136,14 @@ class SafeHttpClient:
                 raise NetworkError(f"{host} returned invalid JSON") from exc
         raise NetworkError(f"too many redirects (more than {MAX_REDIRECTS})")
 
-    def _read(self, response: httpx.Response) -> bytes:
+    @staticmethod
+    def _read(response: httpx.Response, limit: int) -> bytes:
         chunks: list[bytes] = []
         size = 0
         for chunk in response.iter_bytes():
             size += len(chunk)
-            if size > self._max_bytes:
-                raise NetworkError(f"response larger than {self._max_bytes} bytes refused")
+            if size > limit:
+                raise NetworkError(f"response larger than {limit} bytes refused")
             chunks.append(chunk)
         return b"".join(chunks)
 

@@ -24,8 +24,9 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.2.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC).
-> La corrélation, les preuves et les rapports ne sont pas encore implémentés.
+> La version 0.3.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
+> sous-domaines vus dans les journaux de certificats), relie les entités entre elles et produit des **rapports**
+> JSON, Markdown et HTML. Le stockage des preuves brutes n'est pas encore implémenté.
 
 ## Sommaire
 
@@ -66,13 +67,15 @@ menaces, technologies, géographie, relations et rapports.
 |---|---|
 | **Socle** | 🟢 Configuration et profils, secrets, sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
 | **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthode passive), liste, clôture, suppression. |
-| **Collecte passive** | 🟢 Cinq plugins intégrés : DNS, RDAP domaine, DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC). |
+| **Collecte passive** | 🟢 Six plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC). |
 | **Observations** | 🟢 Faits observés avec source, date, validité et niveau de confiance justifié ; historique des exécutions. |
-| **Journal d'audit** | 🟢 Investigations, collectes et collectes refusées, sans jamais enregistrer la valeur des cibles. |
+| **Entités et relations** | 🟢 Calculées à partir des observations : relations **observées** (avec leurs preuves) et relations **inférées** (confiance faible, raison explicite, à vérifier), export Graphviz. |
+| **Rapports** | 🟢 JSON, Markdown et HTML autonome, générés uniquement à partir des données stockées ; fichiers privés, jamais écrasés sans `--force`. |
+| **Journal d'audit** | 🟢 Investigations, collectes, collectes refusées et rapports, sans jamais enregistrer la valeur des cibles. |
 | **Console et bannière** | 🟢 Console interactive façon msfconsole (`use INV-0001`, `collect`…), bannière ASCII aléatoire. |
 | **Langues** | 🟢 Aide et messages en anglais et en français (`--lang fr`). Les erreurs de validation restent en anglais. |
 | **Autres modules** | ⚪ Personnes, réseaux sociaux, images, documents, menaces, technologies, géographie : pas encore implémentés. |
-| **Corrélation, preuves, rapports** | ⚪ Pas commencés. |
+| **Preuves brutes** | ⚪ Pas commencé : réponses brutes des sources avec empreinte, annotations de l'analyste. |
 | **Mode connecté (API)** | ⚪ Pas commencé : la CLI fonctionne en local uniquement. |
 
 Légende : 🟢 opérationnel · 🟡 partiel ou en préversion · ⚪ pas commencé.
@@ -84,14 +87,16 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.2.0 · VELTRIX OSINT                                 ]
-+ -- --=[ 5 plugins · 3/12 modules disponibles                           ]
+       =[ veltrix v0.3.0 · VELTRIX OSINT                                 ]
++ -- --=[ 6 plugins · 5/12 modules disponibles                           ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
 
 veltrix > use INV-0001
 veltrix (INV-0001) > collect
 veltrix (INV-0001) > observations list --type email.
+veltrix (INV-0001) > relations list --kind inferred
+veltrix (INV-0001) > report -f rapport.html
 ```
 
 La même chose en commandes directes, pour les scripts et la CI :
@@ -105,6 +110,9 @@ veltrix collect INV-0001                      # toutes les cibles concrètes du 
 veltrix collect INV-0001 -t www.example.net   # couverte par *.example.net
 veltrix --json observations list INV-0001 | jq
 veltrix runs list INV-0001                    # exécutions, échecs compris
+veltrix entities list INV-0001                # cibles et entités liées
+veltrix relations list INV-0001 --dot | dot -Tsvg > graphe.svg
+veltrix report INV-0001 -f rapport.html       # ou -F md, -F json
 veltrix audit list
 veltrix --lang fr --help                      # aide en français
 ```
@@ -117,6 +125,8 @@ Les données sortent sur stdout (tableau ou JSON) et les messages sur stderr.
 | `veltrix collect` | Collecte passive dans le périmètre autorisé |
 | `veltrix observations list` | Faits observés, avec leur source |
 | `veltrix runs list` | Historique des exécutions de collecte |
+| `veltrix entities list` / `veltrix relations list` | Entités, relations observées et inférées, export Graphviz (`--dot`) |
+| `veltrix report` | Rapport HTML, Markdown ou JSON à partir des données stockées |
 | `veltrix investigation …` | Investigations et périmètre autorisé |
 | `veltrix plugins …` / `veltrix modules …` | Plugins (dont `check` pour tester les sources) et domaines de renseignement |
 | `veltrix audit list` | Journal d'audit |
@@ -204,9 +214,10 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Premiers modules passifs : domaine (DNS, RDAP), IP (DNS inverse, RDAP), e-mail (MX, SPF, DMARC)
 - [x] Observations avec provenance, validité et niveau de confiance
 - [x] Console interactive, bannière et aide en français
-- [ ] Sous-domaines passifs (journaux de transparence des certificats) et certificats TLS
-- [ ] Preuves, corrélation des entités et graphe de relations
-- [ ] Rapports JSON, HTML et PDF
+- [x] Sous-domaines passifs (journaux de transparence des certificats)
+- [x] Corrélation des entités et graphe de relations (observées / inférées)
+- [x] Rapports JSON, Markdown et HTML
+- [ ] Preuves brutes avec empreinte, annotations et hypothèses de l'analyste
 - [ ] Erreurs de validation traduites en français
 - [ ] Chiffrement des secrets ou trousseau système
 - [ ] Mode connecté à l'API VELTRIX

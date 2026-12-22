@@ -1,4 +1,8 @@
-"""The intelligence domains of VELTRIX OSINT. A module is available once a plugin provides it."""
+"""The intelligence domains of VELTRIX OSINT.
+
+A collection module is available once a plugin provides it; an analysis module (relations,
+reports) is provided by a built-in command that works on the stored data.
+"""
 
 from dataclasses import dataclass
 
@@ -8,6 +12,7 @@ class Module:
     name: str
     title: str
     description: str
+    command: str | None = None  # built-in command providing the module, for analysis modules
 
 
 MODULES: tuple[Module, ...] = (
@@ -21,8 +26,15 @@ MODULES: tuple[Module, ...] = (
     Module("threat", "Threat intelligence", "IOCs, public threat feeds, indicator reputation."),
     Module("technology", "Technology intelligence", "Passive detection of web technologies."),
     Module("geo", "Geo intelligence", "Coordinates found in metadata, geographic context."),
-    Module("relationship", "Relationship intelligence", "Entity graph and relationship correlation."),
-    Module("reporting", "Intelligence reporting", "JSON, HTML and PDF reports from stored data."),
+    Module(
+        "relationship",
+        "Relationship intelligence",
+        "Entity graph and relationship correlation.",
+        "veltrix relations",
+    ),
+    Module(
+        "reporting", "Intelligence reporting", "JSON, Markdown and HTML reports from stored data.", "veltrix report"
+    ),
 )
 
 

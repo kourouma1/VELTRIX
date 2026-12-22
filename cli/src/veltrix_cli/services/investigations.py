@@ -72,7 +72,8 @@ def parse_ref(ref: str) -> int:
     return int(match.group(1))
 
 
-def _get(session: Session, ref: str) -> InvestigationRow:
+def get_row(session: Session, ref: str) -> InvestigationRow:
+    """The stored investigation, with its targets. Raises NotFoundError."""
     number = parse_ref(ref)
     row = session.scalar(
         select(InvestigationRow)
@@ -137,11 +138,11 @@ def list_all(session: Session, *, status: str | None = None) -> list[Investigati
 
 
 def show(session: Session, ref: str) -> Investigation:
-    return _to_model(_get(session, ref))
+    return _to_model(get_row(session, ref))
 
 
 def close(session: Session, ref: str) -> Investigation:
-    row = _get(session, ref)
+    row = get_row(session, ref)
     if row.status == "closed":
         raise ValidationError(f"{row.ref} is already closed")
     row.status = "closed"
@@ -151,7 +152,7 @@ def close(session: Session, ref: str) -> Investigation:
 
 
 def delete(session: Session, ref: str) -> str:
-    row = _get(session, ref)
+    row = get_row(session, ref)
     deleted = row.ref
     session.delete(row)
     audit.record(session, "investigation.delete", object_ref=deleted)

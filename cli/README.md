@@ -4,18 +4,21 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.2.0.** This version provides:
+**Status: version 0.3.0.** This version provides:
 
 - the configuration, profiles and secrets;
 - investigations and their authorized scope;
 - the local audit trail;
-- **passive collection** with five built-in plugins (DNS, RDAP domain, reverse DNS, RDAP IP,
-  email DNS configuration);
+- **passive collection** with six built-in plugins (DNS, RDAP domain, Certificate Transparency
+  subdomains, reverse DNS, RDAP IP, email DNS configuration);
 - the stored observations;
+- **entities and relations** computed from the observations, observed and inferred kept apart;
+- **reports** in JSON, Markdown and HTML, built from the stored data;
 - an interactive console with a start-up banner;
 - help in English and French.
 
-Correlation, evidence and reports are not implemented yet. See [Limitations](#limitations-of-this-version).
+Evidence storage (raw responses with hashes) is not implemented yet. See
+[Limitations](#limitations-of-this-version).
 
 ## Architecture decision
 
@@ -30,7 +33,7 @@ Consequences:
   | Layer | Contents |
   |---|---|
   | `domain` | targets, scope |
-  | `services` | investigations, collection, observations, audit, doctor |
+  | `services` | investigations, collection, observations, correlation, reports, audit, doctor |
   | `storage` | SQLAlchemy, Alembic |
   | `plugins` | contract, discovery, built-in plugins |
   | `net` | guarded network clients |
@@ -119,6 +122,9 @@ Some texts stay in English:
 | `veltrix collect [REF] [-t TARGET] [-m MODULE] [-p PLUGIN]` | Passive collection inside the scope. |
 | `veltrix observations list [REF] [--target] [--type] [--limit]` | Observed facts with their source. |
 | `veltrix runs list [REF]` | History of collection runs, failures included. |
+| `veltrix entities list [REF] [--type]` | Entities: the targets and what their observations point to. |
+| `veltrix relations list [REF] [--kind observed\|inferred] [--dot]` | Relations with their evidence; `--dot` prints a Graphviz graph. |
+| `veltrix report [REF] [-F html\|md\|json] [-f FILE] [--force]` | Investigation report from the stored data. |
 | `veltrix modules list \| info` | The 12 intelligence domains and the plugins that provide them. |
 | `veltrix plugins list \| info \| check \| enable \| disable` | Installed plugins. `check` runs their health check and can contact their sources. |
 | `veltrix audit list [--limit N] [--action A] [--ref INV-0001]` | Local audit trail, newest first. |
@@ -217,6 +223,7 @@ veltrix -v collect INV-0001 -p dns-records       # one plugin, with progress
 |---|---|---|---|
 | `dns-records` | domain | domain | A, AAAA, CNAME, MX, NS, TXT, CAA, SOA records, or `dns.nxdomain` |
 | `rdap-domain` | domain | domain | Registrar, creation, expiry, update, statuses, name servers, DNSSEC |
+| `ct-subdomains` | domain | domain | Names under the domain and certificate issuers seen in Certificate Transparency logs |
 | `reverse-dns` | ip | ip | PTR name |
 | `rdap-ip` | ip | ip | Network name, handle, type, range, country, dates, statuses |
 | `email-auth` | email | email, domain | MX, SPF and DMARC of the domain; `absent` when there is none |
@@ -226,6 +233,12 @@ veltrix -v collect INV-0001 -p dns-records       # one plugin, with progress
 - **RDAP** servers are found through the official IANA bootstrap files
   (`https://data.iana.org/rdap/`). Each plugin caches these files for 24 hours in its own
   private directory.
+- **Certificate Transparency** is read through the public service `https://crt.sh/`. Nothing
+  is sent to the target. A name found in a certificate was certified once: it may no longer
+  exist or resolve, so its confidence is "medium". E-mail addresses, IPs and names outside the
+  domain are dropped; at most 2,000 names are kept (`ct.truncated` says when more were found).
+  crt.sh is free and often overloaded: an HTTP 404, 502 or 503 is stored as a failed run, to
+  retry later.
 - **Personal data.** RDAP contact entities (registrants, administrative and technical contacts)
   are **not kept**: they can be personal data and are not needed to describe a domain or a
   network. The registrar, an organization, is kept.
@@ -256,6 +269,77 @@ The confidence is a coarse level, never a certainty: high is 0.9, medium 0.6, lo
 example, a DNS answer is "high", with the reason that answers can differ between resolvers and
 over time. An *absence* of SPF or DMARC is "medium", because it can be transient.
 
+## Entities and relations
+
+```sh
+veltrix entities list INV-0001
+veltrix relations list INV-0001 --kind inferred
+veltrix relations list INV-0001 --dot | dot -Tsvg > graph.svg   # with Graphviz installed
+```
+
+The graph is **computed from the stored observations each time**. Nothing new is collected and
+nothing extra is stored, so it always matches the observed facts.
+
+- **Entities.**
+  - The concrete targets of the scope have the origin `target`.
+  - What their observations point to has the origin `observed`: IP addresses, name servers,
+    mail servers, subdomains, networks, registrars, certificate issuers.
+  - `in_scope` says whether a domain, IP or address is inside the authorized scope. A related
+    entity is **not** in scope just because a target points to it: collect on it only after
+    adding it to a scope.
+- **Observed relations** restate one or more observations and keep them as evidence:
+
+  | Observation | Relation |
+  |---|---|
+  | `dns.a`, `dns.aaaa` | `resolves_to` |
+  | `dns.cname` | `alias_of` |
+  | `dns.mx`, `email.mx` | `mail_server` (the null MX `0 .` gives none) |
+  | `dns.ns`, `rdap.nameserver` | `name_server` |
+  | `dns.ptr` | `reverse_name` |
+  | `ct.subdomain` | `has_subdomain` |
+  | `rdap.network_name` | `in_network` |
+  | `rdap.registrar` | `registered_with` |
+  | `ct.issuer` | `certified_by` |
+
+- **Inferred relations** are calculated from two observed relations that share a resource:
+  `shares_ip`, `shares_name_server`, `shares_mail_server`, `shares_network`.
+  - Their confidence is always low (0.3).
+  - Their reason says what they do **not** prove: shared hosting, DNS and mail providers serve
+    many unrelated customers.
+  - A resource shared by more than 50 entities gives no inferred relation, because it says
+    nothing about any pair of them.
+- **No hypothesis is generated automatically.** Interpreting the graph is the analyst's work.
+
+## Reports
+
+```sh
+veltrix report INV-0001 -f report.html          # HTML (default)
+veltrix report INV-0001 -F md -f report.md      # Markdown
+veltrix report INV-0001 -F json | jq .summary   # JSON on stdout
+```
+
+A report holds only stored data:
+
+- the investigation and its scope;
+- a summary with the counts;
+- every collection run, failures included;
+- the observed facts, grouped by entity, with source and confidence;
+- the entities;
+- the observed relations, then the inferred ones in a separate section headed "to verify";
+- the limitations of the collection.
+
+Safety of the files:
+
+- **HTML** is a single self-contained file. Values are escaped by Jinja2, a Content Security
+  Policy forbids scripts and external resources, and links do not send a referrer. It is
+  readable in dark mode and prints in light mode.
+- **Markdown** escapes the characters that could create links, images, HTML or table breaks.
+- **Writing.** A file is written atomically with owner-only permissions (0600). An existing
+  file is never replaced unless `--force` is given.
+- **Audit.** Each report writes a `report.generate` event with the format and the counts.
+
+There is no PDF output: open the HTML report in a browser and print it to PDF.
+
 ### Network policy
 
 Plugins never open connections themselves. They receive guarded clients.
@@ -284,7 +368,8 @@ The following actions write an append-only event to the local database:
 
 - each creation, closure and deletion of an investigation;
 - each collection;
-- each refused collection.
+- each refused collection;
+- each generated report.
 
 An event holds the time, system user, action, reference, result and details. The details keep
 counts and kinds, never target values, so the trail can be shared without revealing the scope.
@@ -430,8 +515,12 @@ placeholders.
 - **Collection coverage.** Only domains, IPs and email addresses. There are no modules yet for
   people, social networks, images, documents, threats, technologies or geography.
 - **Not implemented yet:**
-  - correlation of entities, the relationship graph, evidence and reports;
+  - evidence storage (raw responses with hashes) and analyst annotations or hypotheses;
+  - PDF reports (print the HTML report instead);
   - a connected mode (API) and workers: everything runs locally and in sequence.
+- **Correlation.** Entities are matched by their exact normalized value. There is no fuzzy
+  matching, and an inferred relation only means two entities share one resource.
+- **crt.sh.** The public service is often overloaded and can fail for a while.
 - **Language.** Validation errors are still in English when the language is French.
 - **Secrets.** In the configuration file they are protected by file permissions, not
   encrypted.
