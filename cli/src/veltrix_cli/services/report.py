@@ -20,7 +20,16 @@ from veltrix_cli import __version__
 from veltrix_cli.errors import StorageError, ValidationError
 from veltrix_cli.i18n import _, language
 from veltrix_cli.output import to_json
-from veltrix_cli.services import annotations, audit, correlation, evidence, investigations, observations, seals
+from veltrix_cli.services import (
+    annotations,
+    audit,
+    correlation,
+    evidence,
+    investigations,
+    observations,
+    seals,
+    timestamps,
+)
 from veltrix_cli.services.annotations import Kind
 
 MAX_OBSERVATIONS = 100_000
@@ -40,7 +49,7 @@ class Report:
     format: ReportFormat
 
 
-def _limitations(methods: tuple[str, ...], files: bool = False) -> list[str]:
+def _limitations(methods: tuple[str, ...], files: bool = False, stamped: bool = False) -> list[str]:
     reach = (
         _(
             "Passive and direct collection: public sources were queried, and the targets received ordinary "
@@ -60,9 +69,20 @@ def _limitations(methods: tuple[str, ...], files: bool = False) -> list[str]:
         if files
         else []
     )
+    attested = (
+        [
+            _(
+                "Timestamps: an RFC 3161 authority attests that a seal's manifest existed at its time, as far as that "
+                "authority is trusted. Their status is the one checked when this report was generated."
+            )
+        ]
+        if stamped
+        else []
+    )
     return [
         reach,
         *local,
+        *attested,
         _("Each fact is true at its collection time; DNS, RDAP and certificate data change over time."),
         _("A source can be wrong, incomplete or out of date: verify an important fact with a second source."),
         _("Inferred relations are calculated from observed facts; they are leads to verify, not findings."),
@@ -76,7 +96,7 @@ def _limitations(methods: tuple[str, ...], files: bool = False) -> list[str]:
     ]
 
 
-def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[str, Any]:
+def build(session: Session, ref: str, *, now: datetime | None = None, tsa_roots: Path | None = None) -> dict[str, Any]:
     investigation = investigations.show(session, ref)
     runs = observations.list_runs(session, ref, limit=MAX_OBSERVATIONS)
     facts = observations.list_observations(session, ref, limit=MAX_OBSERVATIONS)
@@ -85,6 +105,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
     notes = annotations.list_all(session, ref, Kind.NOTE)
     hypotheses = annotations.list_all(session, ref, Kind.HYPOTHESIS)
     sealed = seals.list_seals(session, ref)
+    stamps = timestamps.check(session, tsa_roots, investigations.get_row(session, ref)) if tsa_roots is not None else []
     by_entity: dict[str, list[dict[str, object]]] = defaultdict(list)
     for fact in facts:
         by_entity[fact.entity].append(fact.as_dict())
@@ -109,6 +130,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
             "notes": len(notes),
             "hypotheses": len(hypotheses),
             "seals": len(sealed),
+            "timestamps": len(stamps),
         },
         "runs": [r.as_dict() for r in runs],
         "observations": dict(sorted(by_entity.items())),
@@ -121,7 +143,8 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
         "notes": [n.as_dict() for n in notes],
         "evidence": [e.as_dict() for e in proofs],
         "seals": [s.as_dict() for s in sealed],
-        "limitations": _limitations(investigation.methods, any(p.kind == "file" for p in proofs)),
+        "timestamps": [s.as_dict() for s in stamps],
+        "limitations": _limitations(investigation.methods, any(p.kind == "file" for p in proofs), bool(stamps)),
     }
 
 
@@ -258,6 +281,15 @@ def to_markdown(data: dict[str, Any]) -> str:
         if data["seals"]
         else [md(_("None.")), ""]
     )
+    if data["timestamps"]:
+        out += [f"## {md(_('Timestamps'))}", ""]
+        out += _md_table(
+            [_("Seal"), _("Authority"), _("Authority time"), _("Status"), _("Root")],
+            [
+                [t["seal"], t["tsa"], t["gen_time"], _(timestamps.LABELS[t["status"]]), t["root_sha256"] or "—"]
+                for t in data["timestamps"]
+            ],
+        )
     out += [f"## {md(_('Limitations'))}", ""]
     out += [f"- {md(item)}" for item in data["limitations"]]
     return "\n".join(out) + "\n"
@@ -294,15 +326,15 @@ def to_html(data: dict[str, Any]) -> str:
     env.filters["when"] = lambda v: (
         "—" if v is None else v.isoformat(timespec="seconds") if isinstance(v, datetime) else v
     )
-    env.globals.update(_=_, confidence=_confidence, yes_no=_yes_no)
+    env.globals.update(_=_, confidence=_confidence, yes_no=_yes_no, labels=timestamps.LABELS)
     return env.get_template("report.html.j2").render(data=data, csp=CSP, lang=language())
 
 
 # -- output -----------------------------------------------------------------------------------
 
 
-def generate(session: Session, ref: str, fmt: ReportFormat) -> Report:
-    data = build(session, ref)
+def generate(session: Session, ref: str, fmt: ReportFormat, tsa_roots: Path | None = None) -> Report:
+    data = build(session, ref, tsa_roots=tsa_roots)
     if fmt is ReportFormat.JSON:
         text = to_json(data) + "\n"
     elif fmt is ReportFormat.MARKDOWN:

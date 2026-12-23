@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     TypeDecorator,
@@ -250,3 +251,25 @@ class SealRow(Base):
         return f"S-{self.number:04d}"
 
     __table_args__ = (Index("ix_seals_investigation", "investigation_id", "number"),)
+
+
+class SealTimestampRow(Base):
+    """An RFC 3161 timestamp of a seal: a third-party authority attests the manifest existed then.
+
+    The authority received the SHA-256 of the manifest only. The token is kept as it was received;
+    whether its authority is trusted is decided at check time, from the roots the analyst trusts.
+    """
+
+    __tablename__ = "seal_timestamps"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    seal_id: Mapped[str] = mapped_column(ForeignKey("seals.id", ondelete="CASCADE"), nullable=False)
+    tsa_url: Mapped[str] = mapped_column(String(300), nullable=False)
+    token: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)  # the DER TimeStampResp
+    gen_time: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)  # the authority's time
+    serial: Mapped[str] = mapped_column(String(80), nullable=False)
+    policy: Mapped[str] = mapped_column(String(128), nullable=False)
+    root_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)  # the chain's root, if embedded
+    requested_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)  # the local clock
+
+    __table_args__ = (Index("ix_seal_timestamps_seal", "seal_id"),)

@@ -10,6 +10,7 @@ from veltrix_cli import context
 from veltrix_cli.commands._common import handle_errors, require_ref
 from veltrix_cli.commands.observations import RefArg
 from veltrix_cli.i18n import _
+from veltrix_cli.paths import tsa_roots_dir
 from veltrix_cli.services import report as service
 from veltrix_cli.services.report import ReportFormat
 
@@ -32,7 +33,7 @@ def report(
 ) -> None:
     state = context.get(ctx)
     with state.database.session() as session:
-        result = service.generate(session, require_ref(ref), fmt)
+        result = service.generate(session, require_ref(ref), fmt, tsa_roots_dir())
     if file is None:
         sys.stdout.write(result.text)
         return

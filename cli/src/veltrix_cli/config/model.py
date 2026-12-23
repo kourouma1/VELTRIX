@@ -37,12 +37,21 @@ class Profile(BaseModel):
     log_level: LogLevel = "warning"
     database_url: str | None = None
     store_evidence: bool = True  # keep raw source responses with their hash during collection
+    # RFC 3161 timestamp authority: when set, `collect` has each new seal timestamped there.
+    tsa_url: str | None = None
     network: NetworkSettings = Field(default_factory=NetworkSettings)
     plugins: PluginSettings = Field(default_factory=PluginSettings)
     # Where `config secret set` stores a value: the system keyring (auto: when one is usable) or this file.
     secret_store: SecretStore = "auto"  # noqa: S105  # nosec B105 - a store name, not a secret
     secrets: dict[SecretName, str] = Field(default_factory=dict)  # file store, owner-only file
     keyring_secrets: list[SecretName] = Field(default_factory=list)  # names only: the values are in the keyring
+
+    @field_validator("tsa_url")
+    @classmethod
+    def _https(cls, value: str | None) -> str | None:
+        if value is not None and (not value.startswith("https://") or len(value) > 300):
+            raise ValueError("tsa_url must be an https:// URL of 300 characters at most")
+        return value
 
     @field_validator("database_url")
     @classmethod
@@ -67,6 +76,7 @@ SETTABLE_KEYS: tuple[str, ...] = (
     "log_level",
     "database_url",
     "store_evidence",
+    "tsa_url",
     "secret_store",
     "network.timeout_seconds",
     "network.user_agent",

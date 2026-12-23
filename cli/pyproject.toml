@@ -1,6 +1,6 @@
 [project]
 name = "veltrix-osint-cli"
-version = "0.7.0"
+version = "0.8.0"
 description = "VELTRIX OSINT command-line interface: passive, authorized open-source intelligence."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -23,6 +23,7 @@ dependencies = [
   "pillow>=11,<13",
   "pypdf>=5,<7",
   "defusedxml>=0.7.1,<0.8",
+  "rfc3161-client>=1.0.9,<2",
 ]
 
 [project.scripts]

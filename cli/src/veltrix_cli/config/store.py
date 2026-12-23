@@ -131,7 +131,7 @@ class ConfigStore:
         *parents, leaf = key.split(".")
         for part in parents:
             target = target[part]
-        target[leaf] = None if (leaf == "database_url" and value == "") else value
+        target[leaf] = None if (leaf in {"database_url", "tsa_url"} and value == "") else value
         try:
             config.profiles[name] = Profile.model_validate(data)
         except PydanticValidationError as exc:

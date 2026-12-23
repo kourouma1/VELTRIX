@@ -9,12 +9,13 @@ from rich.text import Text
 from veltrix_cli import context
 from veltrix_cli.commands._common import handle_errors, human_size, require_ref
 from veltrix_cli.commands.observations import RefArg
+from veltrix_cli.commands.timestamps import show_checks, timestamp_cmd, timestamps_cmd, tsa_app
 from veltrix_cli.errors import ValidationError
 from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
-from veltrix_cli.paths import evidence_dir, keys_dir
+from veltrix_cli.paths import evidence_dir, keys_dir, tsa_roots_dir
 from veltrix_cli.services import evidence as service
-from veltrix_cli.services import seals
+from veltrix_cli.services import investigations, seals, timestamps
 from veltrix_cli.services.report import write
 
 app = typer.Typer(
@@ -87,8 +88,10 @@ def verify(ctx: typer.Context, ref: RefArg = None) -> None:
     state = context.get(ctx)
     with state.database.session() as session:
         results, checks = service.verify(session, evidence_dir(), require_ref(ref), keys_dir())
+        stamps = timestamps.check(session, tsa_roots_dir(), investigations.get_row(session, require_ref(ref)))
     failed = [r for r in results if r.status != "ok"]
     broken = [c for c in checks if c.status != "ok"]
+    unproven = [s for s in stamps if s.status != "ok"]
     if state.output.json:
         state.output.data(
             {
@@ -97,6 +100,8 @@ def verify(ctx: typer.Context, ref: RefArg = None) -> None:
                 "results": [r.as_dict() for r in results],
                 "seals": [c.as_dict() for c in checks],
                 "seals_failed": len(broken),
+                "timestamps": [s.as_dict() for s in stamps],
+                "timestamps_failed": len(unproven),
             }
         )
     else:
@@ -118,7 +123,8 @@ def verify(ctx: typer.Context, ref: RefArg = None) -> None:
             )
         else:
             state.output.info(_("No seal yet: run `veltrix evidence seal`."))
-    if failed or broken:
+        show_checks(state.output, stamps)
+    if failed or broken or unproven:
         raise typer.Exit(int(ExitCode.CHECK_FAILED))
 
 
@@ -193,6 +199,7 @@ def seal_export(
     state = context.get(ctx)
     with state.database.session() as session:
         exported, document = seals.export_document(session, keys_dir(), ref)
+        document["timestamps"] = timestamps.export_tokens(session, exported)
     written = write(json.dumps(document, indent=2, ensure_ascii=False) + "\n", file, force=force)
     state.output.success(_("Seal {ref} written to {path}").format(ref=exported, path=written))
 
@@ -212,9 +219,16 @@ def seal_check(
     state = context.get(ctx)
     if file.stat().st_size > MAX_SEAL_FILE:
         raise ValidationError("the file is too large to be a seal")
-    result = seals.check_document(file.read_bytes())
+    raw = file.read_bytes()
+    result = seals.check_document(raw)
+    stamps = (
+        timestamps.check_exported(seals.document_of(raw), seals.manifest_of(raw), tsa_roots_dir(), str(result.seal))
+        if result.valid
+        else []
+    )
+    unproven = [s for s in stamps if s.status != "ok"]
     if state.output.json:
-        state.output.data(result.as_dict())
+        state.output.data(result.as_dict() | {"timestamps": [s.as_dict() for s in stamps]})
     elif result.valid:
         state.output.success(
             _("Valid seal {seal} of {investigation}: {items} piece(s) of evidence, sealed {date}.").format(
@@ -222,9 +236,10 @@ def seal_check(
             )
         )
         state.output.info(_("Signed by the key {fingerprint}.").format(fingerprint=result.key_fingerprint))
+        show_checks(state.output, stamps)
     else:
         state.output.error(_("Invalid seal: {reason}").format(reason=_(result.reason or "")))
-    if not result.valid:
+    if not result.valid or unproven:
         raise typer.Exit(int(ExitCode.CHECK_FAILED))
 
 
@@ -246,3 +261,14 @@ def key(ctx: typer.Context) -> None:
         return
     state.output.record({"algorithm": data["algorithm"], "fingerprint": data["fingerprint"]})
     state.output.data(Text(data["public_key"].rstrip("\n")))
+
+
+app.command(
+    "timestamp",
+    help=_(
+        "Have a seal timestamped by an RFC 3161 authority: only the SHA-256 of its manifest is sent. "
+        "It attests the manifest existed at the authority's time."
+    ),
+)(timestamp_cmd)
+app.command("timestamps", help=_("List the timestamps of the seals of an investigation."))(timestamps_cmd)
+app.add_typer(tsa_app, name="tsa")

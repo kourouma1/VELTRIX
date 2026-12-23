@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.7.0.** This version provides:
+**Status: version 0.8.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
@@ -20,7 +20,7 @@ API server and no database server.
 - **entities and relations** computed from the observations, observed and inferred kept apart;
 - **evidence**: every raw response received from a source, kept with its SHA-256 hash and
   verifiable at any time, and **sealed**: a signed, chained manifest of every hash, checkable
-  on another machine;
+  on another machine, and **timestamped** by an RFC 3161 authority when you choose one;
 - **notes and hypotheses** of the analyst, kept apart from the facts;
 - **reports** in JSON, Markdown and HTML, built from the stored data;
 - an interactive console with a start-up banner;
@@ -135,7 +135,10 @@ Errors are translated too, including the usage errors Typer prints itself ("No s
 | `veltrix runs list [REF]` | History of collection runs, failures included. |
 | `veltrix entities list [REF] [--type]` | Entities: the targets and what their observations point to. |
 | `veltrix relations list [REF] [--kind observed\|inferred] [--dot]` | Relations with their evidence; `--dot` prints a Graphviz graph. |
-| `veltrix evidence list \| show \| export \| verify` | Raw source responses with their hash; `verify` recomputes every hash. |
+| `veltrix evidence list \| show \| export \| verify` | Raw source responses with their hash; `verify` recomputes every hash and checks the seals and their timestamps. |
+| `veltrix evidence seal \| seals \| seal-export \| seal-check \| key` | Signed, chained seals of the evidence. |
+| `veltrix evidence timestamp SEAL [--tsa URL] \| timestamps [REF]` | RFC 3161 timestamps of the seals. |
+| `veltrix evidence tsa trust FILE \| list \| remove FINGERPRINT` | Roots of the timestamp authorities you trust. |
 | `veltrix file add PATH [-i REF] \| list [REF]` | Images and documents added to an investigation, analysed by `collect`. |
 | `veltrix note add \| list \| remove` | Notes of the analyst. |
 | `veltrix hypothesis add \| list \| set \| remove` | Hypotheses of the analyst, with a status and a reason. |
@@ -435,12 +438,50 @@ time, hashes) in a canonical JSON manifest (sorted keys, no spaces, UTF-8), sign
   `openssl pkeyutl -verify -pubin -inkey pub.pem -rawin -in manifest.json -sigfile sig.bin`.
 - **What it does not prove.** The time of a seal is the local clock's: whoever holds the key could
   have sealed at another time. A seal shows the evidence did not change *after* sealing, as
-  attested by that key; it does not show when the evidence was received. No timestamping
-  authority (RFC 3161) is used yet.
+  attested by that key; it does not show when the evidence was received. For a time attested by
+  a third party, timestamp the seal (below).
 - **The private key is not encrypted.** It is protected by file permissions: protect the data
   directory. If it is lost, existing seals can no longer be checked locally (`unknown_key`); their
   exported files stay checkable.
 - **Audit.** `evidence.seal` and `evidence.seal_export` write an audit event.
+
+### Timestamps
+
+```
+veltrix evidence timestamp S-0001 --tsa https://freetsa.org/tsr
+veltrix evidence tsa trust cacert.pem          # the authority's root, after checking its fingerprint
+veltrix evidence verify INV-0001               # files, seals and timestamps
+veltrix config set tsa_url https://freetsa.org/tsr   # from now on, collect timestamps each new seal
+```
+
+An RFC 3161 **timestamp authority** (TSA) signs a token saying "this hash existed at this time".
+VELTRIX has the **manifest** of a seal timestamped: since the manifest lists every hash of the
+evidence, the token attests that all that evidence existed at the authority's time.
+
+- **What is sent.** The SHA-256 of the manifest and a random nonce, by HTTPS POST to a public
+  address (no redirect followed). Nothing else: the authority learns your address and the time,
+  not the investigation.
+- **When.** On request with `evidence timestamp`, or after each `collect` that made a new seal when
+  `tsa_url` is set. A failing authority gives a warning: the collection itself does not fail. A
+  seal can carry several timestamps, from different authorities.
+- **Trust is explicit.** A token is only as good as its authority. Public authorities often chain
+  to their own root, which no system store holds, so VELTRIX trusts **only the roots you add**
+  with `evidence tsa trust`. Before that, compare the root's fingerprint with the one the authority
+  publishes: `tsa trust` prints the SHA-256 of the certificate and of the file, since some
+  authorities (FreeTSA, for one) publish the hash of the file. Trusted roots are kept owner-only in
+  the `tsa-roots` folder of the data directory; a file whose content no longer matches its name is
+  ignored.
+- **Statuses.** `valid`: the token covers this manifest, its signature and chain verify up to a
+  root you trust, at the authority's time. `untrusted`: the token is consistent, but only with the
+  root it carries itself; its fingerprint is shown. `invalid`: another manifest, an altered token, or
+  a chain that does not verify. `evidence verify` and `seal-check` exit with code 7 unless every
+  timestamp is `valid`.
+- **Requests are checked too.** The answer must carry the request's nonce and cover the manifest,
+  or it is refused and nothing is stored.
+- **Export.** `seal-export` includes the tokens; `seal-check` checks them with the roots trusted on
+  the machine that checks.
+- **Reports** list the timestamps with the status checked when the report was generated.
+- **Audit.** `evidence.timestamp`, `evidence.tsa_trust` and `evidence.tsa_untrust`.
 
 ## Files
 
@@ -593,6 +634,7 @@ fails if the file holds secrets and other users can read it.
 | `log_level` | `debug`, `info`, `warning`, `error` | `warning` |
 | `database_url` | `sqlite:///…` or `postgresql://…` (empty to reset) | local SQLite |
 | `store_evidence` | `true`, `false` | `true` |
+| `tsa_url` | an `https://` timestamp authority (empty to reset) | none |
 | `network.timeout_seconds` | 0 to 120 | `10` |
 | `network.user_agent` | text | `VELTRIX-OSINT-CLI` |
 
@@ -745,8 +787,6 @@ placeholders.
   certificate. Technology detection relies on a small built-in set of signatures: many
   technologies are not recognized, and a detection is a clue, not a proof.
 - **Not implemented yet:**
-  - trusted timestamps: seals are signed locally and dated by the local clock, so they show the
-    evidence did not change after sealing, not when it was received (no RFC 3161 authority);
   - PDF reports (print the HTML report instead);
   - a connected mode (API) and workers: everything runs locally and in sequence.
 - **Correlation.** Entities are matched by their exact normalized value. There is no fuzzy
@@ -757,5 +797,9 @@ placeholders.
 - **Secrets.** In the keyring they are as safe as the keyring itself (it is unlocked with your
   session). In the configuration file they are protected by file permissions, not encrypted. The
   seal key is a file protected by permissions, not encrypted either.
+- **Timestamps.** Tested against FreeTSA and DFN (`https://zeitstempel.dfn.de`). The token parser
+  is strict about DER encoding: some authorities, Sectigo for one, send tokens it refuses. Their
+  value depends on the authority you trust and on keeping its root genuine; certificate revocation
+  is not checked.
 - **Network.** DNS rebinding is reduced but not fully excluded (see the network policy).
 - **PostgreSQL.** No driver is installed.

@@ -23,6 +23,11 @@ def evidence_dir() -> Path:
     return data_dir() / "evidence"
 
 
+def tsa_roots_dir() -> Path:
+    """Root certificates of the timestamp authorities the analyst trusts (owner-only)."""
+    return data_dir() / "tsa-roots"
+
+
 def keys_dir() -> Path:
     """Where the seal key is kept (owner-only)."""
     return data_dir() / "keys"

@@ -173,6 +173,17 @@
 </table>
 {% else %}<p class="note">{{ _("None.") }}</p>{% endif %}
 
+{% if data.timestamps %}
+<h2>{{ _("Timestamps") }}</h2>
+<table>
+  <tr><th>{{ _("Seal") }}</th><th>{{ _("Authority") }}</th><th>{{ _("Authority time") }}</th><th>{{ _("Status") }}</th><th>{{ _("Root") }}</th></tr>
+  {% for t in data.timestamps %}
+  <tr><td class="mono nw">{{ t.seal }}</td><td>{{ t.tsa }}</td><td class="nw">{{ t.gen_time | when }}</td><td>{{ _(labels[t.status]) }}</td>
+      <td class="mono">{{ t.root_sha256 or "—" }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+
 <h2>{{ _("Limitations") }}</h2>
 <ul>{% for item in data.limitations %}<li>{{ item }}</li>{% endfor %}</ul>
 

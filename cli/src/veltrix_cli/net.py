@@ -185,6 +185,27 @@ class SafeHttpClient:
         """
         return self._fetch(url, PAGE_ACCEPT, max_bytes, timeout, allow_host)
 
+    def post(self, url: str, body: bytes, *, content_type: str, accept: str, max_bytes: int = 100_000) -> HttpResponse:
+        """POST a small body to a public HTTPS service (a timestamp authority, for example).
+
+        No redirect is followed: a service that answers a POST with a redirect is refused.
+        """
+        host = check_public_url(url, self._resolve)
+        self._pace(host)
+        try:
+            with self._client.stream(
+                "POST", url, content=body, headers={"Content-Type": content_type, "Accept": accept}
+            ) as response:
+                if response.status_code in REDIRECT_CODES:
+                    raise NetworkError(f"{host} answered with a redirect: not followed for a POST")
+                data = self._read(response, min(max_bytes, MAX_BYTES_CEILING))
+        except httpx.TimeoutException as exc:
+            raise NetworkError(f"{host} did not answer in time") from exc
+        except httpx.HTTPError as exc:
+            raise NetworkError(f"request to {host} failed ({exc.__class__.__name__})") from exc
+        media_type = response.headers.get("content-type", "").split(";")[0].strip()[:100] or None
+        return HttpResponse(url, response.status_code, None, data, media_type, _headers(response))
+
     def _fetch(
         self, url: str, accept: str, max_bytes: int | None, timeout: float | None, allow_host: AllowHost | None
     ) -> HttpResponse:

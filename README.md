@@ -25,10 +25,10 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.7.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
+> La version 0.8.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats). Si le périmètre l'autorise, elle identifie aussi les
 > **technologies web** et lit le **certificat TLS** d'un site par une requête ordinaire. Elle conserve chaque réponse
-> brute comme **preuve** avec son empreinte SHA-256 et la **scelle** (manifeste signé et chaîné), relie les entités entre elles, garde les **notes et hypothèses**
+> brute comme **preuve** avec son empreinte SHA-256 et la **scelle** (manifeste signé, chaîné et, si vous le souhaitez, **horodaté par une autorité RFC 3161**), relie les entités entre elles, garde les **notes et hypothèses**
 > de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML. Elle analyse aussi, **hors ligne
 > et dans un processus isolé**, les **images et documents** que l'analyste lui confie (métadonnées EXIF, position GPS,
 > métadonnées PDF et Office).
@@ -80,7 +80,8 @@ menaces, technologies, géographie, relations et rapports.
 | **Preuves** | 🟢 Chaque réponse brute (HTTP, DNS, certificat TLS) conservée avec son empreinte SHA-256, liée à l'exécution et aux observations ; contacts RDAP retirés avant stockage (empreinte de l'original gardée) ; `evidence verify` détecte un fichier manquant ou modifié. |
 | **Notes et hypothèses** | 🟢 Notes et hypothèses de l'analyste (ouverte, étayée, réfutée, avec raison) ; une hypothèse étayée reste une hypothèse, jamais un fait. |
 | **Rapports** | 🟢 JSON, Markdown et HTML autonome, générés uniquement à partir des données stockées ; fichiers privés, jamais écrasés sans `--force`. |
-| **Scellés** | 🟢 Après chaque collecte, un manifeste de toutes les empreintes est signé (Ed25519) et chaîné au précédent. `evidence verify` détecte un scellé modifié, supprimé ou signé par une autre clé ; `seal-export` et `seal-check` permettent de le vérifier sur une autre machine. Daté par l'horloge locale : ce n'est pas un horodatage certifié. |
+| **Scellés** | 🟢 Après chaque collecte, un manifeste de toutes les empreintes est signé (Ed25519) et chaîné au précédent. `evidence verify` détecte un scellé modifié, supprimé ou signé par une autre clé ; `seal-export` et `seal-check` permettent de le vérifier sur une autre machine. |
+| **Horodatage certifié** | 🟢 `evidence timestamp` fait horodater un scellé par une autorité RFC 3161 (testé avec FreeTSA et DFN) : seule l'empreinte SHA-256 du manifeste est envoyée. Automatique après chaque collecte si `tsa_url` est réglé. La confiance est explicite : seules les racines épinglées avec `evidence tsa trust` valident un jeton ; un jeton cohérent mais d'une autorité non épinglée est signalé « non fiable » et `evidence verify` échoue (code 7). |
 | **Journal d'audit** | 🟢 Investigations, collectes, collectes refusées, rapports, exports et vérifications de preuves, notes et hypothèses, sans jamais enregistrer la valeur des cibles ni le texte des notes. |
 | **Console et bannière** | 🟢 Console interactive façon msfconsole (`use INV-0001`, `collect`…), bannière ASCII aléatoire. |
 | **Langues** | 🟢 Aide, messages et erreurs en anglais et en français (`--lang fr`), y compris les erreurs de Typer. En JSON, les erreurs restent en anglais pour les scripts. |
@@ -96,7 +97,7 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.7.0 · VELTRIX OSINT                                 ]
+       =[ veltrix v0.8.0 · VELTRIX OSINT                                 ]
 + -- --=[ 11 plugins · 9/12 modules disponibles                          ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
@@ -129,6 +130,8 @@ veltrix entities list INV-0001                # cibles et entités liées
 veltrix relations list INV-0001 --dot | dot -Tsvg > graphe.svg
 veltrix evidence verify INV-0001              # recalcule les empreintes et vérifie les scellés
 veltrix evidence seal-export S-0001 -f scelle.json && veltrix evidence seal-check scelle.json
+veltrix evidence timestamp S-0001 --tsa https://freetsa.org/tsr   # horodatage RFC 3161 du scellé
+veltrix evidence tsa trust cacert.pem         # épingler la racine de l'autorité, empreinte vérifiée
 veltrix file add photo.jpg -i INV-0001       # image ou document, type lu dans son contenu
 veltrix collect INV-0001 -m image -m geo -m document   # analyse hors ligne, processus isolé
 veltrix relations list INV-0001 --kind inferred        # ex. shares_author, à vérifier
@@ -210,8 +213,10 @@ uv run ruff check . && uv run mypy src tests && uv run bandit -c pyproject.toml 
 - **Secrets.** Aucune clé n'est écrite dans le code ni commitée. Dans la CLI, un secret passe par une saisie masquée,
   l'entrée standard ou une variable `VELTRIX_SECRET_*`. Il est rangé dans le **trousseau système** quand il en existe
   un (sinon dans le fichier de configuration, lisible par son seul propriétaire), et n'est jamais affiché.
-- **Preuves scellées.** Les preuves sont signées et chaînées ; toute modification ultérieure est détectée. La date
-  d'un scellé vient de l'horloge locale : elle ne prouve pas à elle seule le moment de la collecte.
+- **Preuves scellées et horodatées.** Les preuves sont signées et chaînées ; toute modification ultérieure est
+  détectée. La date d'un scellé vient de l'horloge locale ; pour une date attestée par un tiers, le scellé peut être
+  horodaté par une autorité RFC 3161, qui ne reçoit que l'empreinte du manifeste. Seules les autorités dont vous avez
+  épinglé la racine sont reconnues.
 - **Fichiers non fiables.** Un fichier confié par l'analyste est accepté sur son contenu, jamais sur son nom, puis
   analysé dans un processus séparé, sans réseau fourni, avec des limites de mémoire, de temps et d'écriture. Rien n'y
   est exécuté (ni macro, ni lien, ni objet incorporé). Ses métadonnées sont modifiables par n'importe qui : elles ont
@@ -256,7 +261,9 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Scellés signés et chaînés des preuves, vérifiables hors ligne
 - [x] Secrets dans le trousseau système
 - [x] Images et documents de l'analyste : métadonnées, position GPS, analyse isolée hors ligne
-- [ ] Horodatage certifié des scellés (RFC 3161)
+- [x] Horodatage certifié des scellés (RFC 3161), racines d'autorités épinglées
+- [ ] Module menaces : indicateurs et sources publiques de renseignement sur les menaces
+- [ ] Modules personnes et réseaux sociaux
 - [ ] Mode connecté à l'API VELTRIX
 
 ## Contribuer

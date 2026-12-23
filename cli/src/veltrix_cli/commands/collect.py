@@ -8,6 +8,8 @@ from rich.text import Text
 from veltrix_cli import context
 from veltrix_cli.commands._common import handle_errors, require_ref
 from veltrix_cli.commands._plugins_runtime import Runtime
+from veltrix_cli.commands.timestamps import stamp
+from veltrix_cli.errors import VeltrixError
 from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
 from veltrix_cli.paths import evidence_dir, keys_dir
@@ -21,6 +23,18 @@ HELP = _(
     "run only if the scope authorizes it (investigation create --allow-direct). Files added with "
     "`veltrix file add` are analysed offline, in an isolated process."
 )
+
+
+def _timestamp(state: context.AppContext, seal: str) -> dict[str, object]:
+    """Timestamp the new seal at the configured authority. A failure is reported, never fatal here."""
+    try:
+        return stamp(state.database, state.settings, state.output, seal, None, show=not state.output.json)
+    except VeltrixError as exc:
+        message, hint = exc.localized()
+        state.output.warning(_("{seal} was not timestamped: {reason}").format(seal=seal, reason=message))
+        if hint:
+            state.output.detail(hint)
+        return {"seal": seal, "status": "failed", "detail": exc.message}
 
 
 @handle_errors
@@ -88,6 +102,7 @@ def collect(
         )
     finally:
         runtime.close()
+    stamped: dict[str, object] | None = None
     if state.settings.profile.store_evidence:
         with database.session() as session:
             sealed = seals.seal(session, keys_dir(), item.ref, reason="collect", only_if_changed=True)
@@ -97,9 +112,11 @@ def collect(
                     seal=sealed.ref, items=sealed.items, ref=sealed.investigation
                 )
             )
+        if sealed is not None and state.settings.profile.tsa_url:
+            stamped = _timestamp(state, sealed.ref)
 
     if state.output.json:
-        state.output.data(report.as_dict())
+        state.output.data(report.as_dict() | ({"timestamp": stamped} if stamped else {}))
     else:
         state.output.table(
             [

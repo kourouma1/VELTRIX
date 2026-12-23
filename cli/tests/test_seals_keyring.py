@@ -135,7 +135,9 @@ def test_exported_seal_is_checkable_on_its_own(run: Run, run_json, fetch: None, 
         "signature",
         "public_key",
         "key_fingerprint",
+        "timestamps",
     }
+    assert document["timestamps"] == []
     assert "PRIVATE" not in exported.read_text()
     code, result = run_json("evidence", "seal-check", str(exported))
     _key_code, key = run_json("evidence", "key")

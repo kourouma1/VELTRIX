@@ -351,6 +351,16 @@ def _parse(raw: bytes) -> tuple[dict[str, Any], bytes, Ed25519PublicKey, dict[st
     return document, manifest, public, content
 
 
+def document_of(raw: bytes) -> dict[str, Any] | None:
+    parsed = _parse(raw)
+    return parsed[0] if parsed else None
+
+
+def manifest_of(raw: bytes) -> bytes:
+    parsed = _parse(raw)
+    return parsed[1] if parsed else b""
+
+
 def check_document(raw: bytes) -> OfflineCheck:
     """Check an exported seal on its own: hash and signature by the embedded public key.
 
