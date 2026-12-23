@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 
 from veltrix_cli.i18n import _
@@ -20,6 +21,8 @@ ENV = "VELTRIX_INVESTIGATION"
 EXIT = {"exit", "quit", "q"}
 Runner = Callable[[list[str]], int]
 Selector = Callable[[str], str]
+# (command, one-line help, sub-commands) for every veltrix command the console can run.
+Catalogue = Callable[[], list[tuple[str, str, list[str]]]]
 
 
 def _history_file() -> Path:
@@ -59,21 +62,38 @@ def prompt_text() -> str:
     return f"{name} > "
 
 
-def builtins_help(console: Console) -> None:
+def _table() -> Table:
     table = Table(show_header=False, box=None, pad_edge=False)
     table.add_column(style="bold #f5c518", no_wrap=True)
     table.add_column()
+    return table
+
+
+def builtins_help(console: Console, catalogue: Catalogue | None = None) -> None:
+    console.print(f"[bold]{_('Console commands')}[/bold]")
+    table = _table()
     for command, text in (
         ("use INV-0001", _("Select an investigation for the next commands")),
         ("back", _("Clear the selected investigation")),
         ("banner", _("Show the banner again")),
         ("clear", _("Clear the screen")),
-        ("help, ?", _("This help; `--help` lists all veltrix commands")),
+        ("help, ?", _("This help")),
+        (_("help COMMAND"), _("Full help of a command, e.g. `help collect` or `help evidence seal`")),
         ("exit, quit", _("Leave the console (or Ctrl+D)")),
     ):
         table.add_row(command, text)
     console.print(table)
-    console.print(_("Any other line runs a veltrix command, e.g. `investigation list` or `collect`."))
+    if catalogue is None:
+        console.print(_("Any other line runs a veltrix command, e.g. `investigation list` or `collect`."))
+        return
+    console.print()
+    console.print(f"[bold]{_('veltrix commands')}[/bold]")
+    table = _table()
+    for command, text, subcommands in catalogue():
+        listed = f"\n[dim]{' · '.join(subcommands)}[/dim]" if subcommands else ""
+        table.add_row(command, escape(text) + listed)
+    console.print(table, highlight=False)
+    console.print(_("Type a command as it is listed, e.g. `investigation list`, without `veltrix` in front."))
 
 
 def _use(words: list[str], select: Selector, console: Console) -> None:
@@ -86,7 +106,14 @@ def _use(words: list[str], select: Selector, console: Console) -> None:
         console.print(f"[red]{_('error:')}[/red] {getattr(exc, 'message', exc)}", highlight=False)
 
 
-def handle(line: str, run: Runner, select: Selector, console: Console, show_banner: Callable[[], None]) -> bool:
+def handle(
+    line: str,
+    run: Runner,
+    select: Selector,
+    console: Console,
+    show_banner: Callable[[], None],
+    catalogue: Catalogue | None = None,
+) -> bool:
     """Run one console line. Returns False when the console must stop."""
     try:
         words = shlex.split(line)
@@ -101,9 +128,12 @@ def handle(line: str, run: Runner, select: Selector, console: Console, show_bann
     if head == "use":
         _use(words, select, console)
         return True
+    if head in {"help", "?"} and len(words) > 1:
+        run([*words[1:], "--help"])
+        return True
     simple: dict[str, Callable[[], object]] = {
-        "help": lambda: builtins_help(console),
-        "?": lambda: builtins_help(console),
+        "help": lambda: builtins_help(console, catalogue),
+        "?": lambda: builtins_help(console, catalogue),
         "back": lambda: os.environ.pop(ENV, None),
         "banner": show_banner,
         "clear": console.clear,
@@ -117,7 +147,13 @@ def handle(line: str, run: Runner, select: Selector, console: Console, show_bann
     return True
 
 
-def loop(run: Runner, select: Selector, console: Console, show_banner: Callable[[], None]) -> None:
+def loop(
+    run: Runner,
+    select: Selector,
+    console: Console,
+    show_banner: Callable[[], None],
+    catalogue: Catalogue | None = None,
+) -> None:
     _load_history()
     show_banner()
     try:
@@ -130,7 +166,7 @@ def loop(run: Runner, select: Selector, console: Console, show_banner: Callable[
             except EOFError:
                 console.print()
                 break
-            if not handle(line, run, select, console, show_banner):
+            if not handle(line, run, select, console, show_banner, catalogue):
                 break
     finally:
         _save_history()

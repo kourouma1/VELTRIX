@@ -104,7 +104,8 @@ veltrix > exit
 | `back` | Clear the selection. |
 | `banner` | Show the banner again. |
 | `clear` | Clear the screen. |
-| `help`, `?` | Help of the console. `--help` lists every command. |
+| `help`, `?` | The console commands, then every veltrix command with its sub-commands. |
+| `help COMMAND` | Full help of a command, e.g. `help collect` or `help evidence seal`. |
 | `exit`, `quit`, Ctrl+D | Leave the console. |
 
 Any other line runs as a `veltrix` command, for example `--json investigation list`.

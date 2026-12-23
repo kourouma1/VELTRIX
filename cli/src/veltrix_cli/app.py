@@ -155,6 +155,26 @@ def _run_line(words: list[str]) -> int:
     return 0
 
 
+def catalogue() -> list[tuple[str, str, list[str]]]:
+    """Every veltrix command with its one-line help and sub-commands, read from the application itself."""
+    from typer.core import TyperGroup  # noqa: PLC0415
+
+    group = typer.main.get_command(app)
+    if not isinstance(group, TyperGroup):
+        return []
+    context = typer.Context(group, info_name="veltrix")
+    rows = []
+    for name in group.list_commands(context):
+        command = group.get_command(context, name)
+        if command is None or command.hidden or name in {"console", "banner"}:  # banner is a console built-in
+            continue
+        subcommands: list[str] = []
+        if isinstance(command, TyperGroup):
+            subcommands = [s for s, sub in command.commands.items() if not sub.hidden]
+        rows.append((name, command.get_short_help_str(limit=140), subcommands))
+    return rows
+
+
 def start_console(store: ConfigStore, profile: str | None) -> None:
     from veltrix_cli.console import loop  # noqa: PLC0415
     from veltrix_cli.services import investigations  # noqa: PLC0415
@@ -172,7 +192,7 @@ def start_console(store: ConfigStore, profile: str | None) -> None:
         finally:
             database.close()
 
-    loop(_run_line, select, state.output.out, lambda: _show_banner(state))
+    loop(_run_line, select, state.output.out, lambda: _show_banner(state), catalogue)
 
 
 def run(argv: list[str]) -> None:

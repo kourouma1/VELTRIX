@@ -109,6 +109,8 @@ chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
 
+veltrix > help                        # toutes les commandes et leurs sous-commandes
+veltrix > help collect                # aide complète d'une commande
 veltrix > use INV-0001
 veltrix (INV-0001) > collect
 veltrix (INV-0001) > observations list --type email.
