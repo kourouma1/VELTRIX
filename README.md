@@ -25,10 +25,10 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.5.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
+> La version 0.6.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats). Si le périmètre l'autorise, elle identifie aussi les
 > **technologies web** et lit le **certificat TLS** d'un site par une requête ordinaire. Elle conserve chaque réponse
-> brute comme **preuve** avec son empreinte SHA-256, relie les entités entre elles, garde les **notes et hypothèses**
+> brute comme **preuve** avec son empreinte SHA-256 et la **scelle** (manifeste signé et chaîné), relie les entités entre elles, garde les **notes et hypothèses**
 > de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML.
 
 ## Sommaire
@@ -68,7 +68,7 @@ menaces, technologies, géographie, relations et rapports.
 
 | Composant | État |
 |---|---|
-| **Socle** | 🟢 Configuration et profils, secrets, sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
+| **Socle** | 🟢 Configuration et profils, secrets (trousseau système ou fichier), sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
 | **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthodes), liste, clôture, suppression. Méthode passive toujours autorisée, contact direct seulement avec `--allow-direct`. |
 | **Collecte passive** | 🟢 Six plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC). |
 | **Contact direct** | 🟢 Deux plugins, exécutés seulement si le périmètre l'autorise : `web-tech` (technologies web, en-têtes de sécurité présents ou absents, attributs des cookies, à partir d'une requête HTTPS sur la page d'accueil) et `tls-cert` (certificat du port 443 : noms, émetteur, validité, clé, confiance). Les valeurs des cookies ne sont jamais conservées. |
@@ -77,6 +77,7 @@ menaces, technologies, géographie, relations et rapports.
 | **Preuves** | 🟢 Chaque réponse brute (HTTP, DNS, certificat TLS) conservée avec son empreinte SHA-256, liée à l'exécution et aux observations ; contacts RDAP retirés avant stockage (empreinte de l'original gardée) ; `evidence verify` détecte un fichier manquant ou modifié. |
 | **Notes et hypothèses** | 🟢 Notes et hypothèses de l'analyste (ouverte, étayée, réfutée, avec raison) ; une hypothèse étayée reste une hypothèse, jamais un fait. |
 | **Rapports** | 🟢 JSON, Markdown et HTML autonome, générés uniquement à partir des données stockées ; fichiers privés, jamais écrasés sans `--force`. |
+| **Scellés** | 🟢 Après chaque collecte, un manifeste de toutes les empreintes est signé (Ed25519) et chaîné au précédent. `evidence verify` détecte un scellé modifié, supprimé ou signé par une autre clé ; `seal-export` et `seal-check` permettent de le vérifier sur une autre machine. Daté par l'horloge locale : ce n'est pas un horodatage certifié. |
 | **Journal d'audit** | 🟢 Investigations, collectes, collectes refusées, rapports, exports et vérifications de preuves, notes et hypothèses, sans jamais enregistrer la valeur des cibles ni le texte des notes. |
 | **Console et bannière** | 🟢 Console interactive façon msfconsole (`use INV-0001`, `collect`…), bannière ASCII aléatoire. |
 | **Langues** | 🟢 Aide, messages et erreurs en anglais et en français (`--lang fr`), y compris les erreurs de Typer. En JSON, les erreurs restent en anglais pour les scripts. |
@@ -92,7 +93,7 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.5.0 · VELTRIX OSINT                                 ]
+       =[ veltrix v0.6.0 · VELTRIX OSINT                                 ]
 + -- --=[ 8 plugins · 6/12 modules disponibles                           ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
@@ -123,7 +124,8 @@ veltrix --json observations list INV-0001 | jq
 veltrix runs list INV-0001                    # exécutions, échecs compris
 veltrix entities list INV-0001                # cibles et entités liées
 veltrix relations list INV-0001 --dot | dot -Tsvg > graphe.svg
-veltrix evidence verify INV-0001              # recalcule l'empreinte de chaque preuve
+veltrix evidence verify INV-0001              # recalcule les empreintes et vérifie les scellés
+veltrix evidence seal-export S-0001 -f scelle.json && veltrix evidence seal-check scelle.json
 veltrix hypothesis set H-0001 -s supported -r "Mêmes serveurs de noms (EV-000006)"
 veltrix report INV-0001 -f rapport.html       # ou -F md, -F json
 veltrix audit list
@@ -139,7 +141,7 @@ Les données sortent sur stdout (tableau ou JSON) et les messages sur stderr.
 | `veltrix observations list` | Faits observés, avec leur source |
 | `veltrix runs list` | Historique des exécutions de collecte |
 | `veltrix entities list` / `veltrix relations list` | Entités, relations observées et inférées, export Graphviz (`--dot`) |
-| `veltrix evidence …` | Preuves : liste, détail, export, vérification des empreintes |
+| `veltrix evidence …` | Preuves : liste, détail, export, vérification des empreintes, scellés signés |
 | `veltrix note …` / `veltrix hypothesis …` | Notes et hypothèses de l'analyste |
 | `veltrix report` | Rapport HTML, Markdown ou JSON à partir des données stockées |
 | `veltrix investigation …` | Investigations et périmètre autorisé |
@@ -200,8 +202,10 @@ uv run ruff check . && uv run mypy src tests && uv run bandit -c pyproject.toml 
 - **Traçabilité.** Chaque action sensible est inscrite dans un journal d'audit. Ce journal garde le nombre et le type
   des cibles, jamais leurs valeurs.
 - **Secrets.** Aucune clé n'est écrite dans le code ni commitée. Dans la CLI, un secret passe par une saisie masquée,
-  l'entrée standard ou une variable `VELTRIX_SECRET_*`. Il n'est jamais affiché et le fichier de configuration est
-  lisible par son seul propriétaire (0600).
+  l'entrée standard ou une variable `VELTRIX_SECRET_*`. Il est rangé dans le **trousseau système** quand il en existe
+  un (sinon dans le fichier de configuration, lisible par son seul propriétaire), et n'est jamais affiché.
+- **Preuves scellées.** Les preuves sont signées et chaînées ; toute modification ultérieure est détectée. La date
+  d'un scellé vient de l'horloge locale : elle ne prouve pas à elle seule le moment de la collecte.
 - **Pas de résultats inventés.** Un module non implémenté est affiché comme tel. Une source injoignable donne une
   exécution « en échec » et le code de sortie 8, jamais de données fabriquées.
 - **Sorties de plugins non fiables.** Tout ce que renvoie une source est vérifié et nettoyé avant d'être stocké ou
@@ -239,8 +243,9 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Preuves brutes avec empreinte SHA-256, notes et hypothèses de l'analyste
 - [x] Erreurs traduites en français
 - [x] Contact direct autorisé par le périmètre : technologies web, en-têtes de sécurité, certificat TLS
-- [ ] Horodatage ou signature des preuves
-- [ ] Chiffrement des secrets ou trousseau système
+- [x] Scellés signés et chaînés des preuves, vérifiables hors ligne
+- [x] Secrets dans le trousseau système
+- [ ] Horodatage certifié des scellés (RFC 3161)
 - [ ] Mode connecté à l'API VELTRIX
 
 ## Contribuer

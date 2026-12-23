@@ -28,7 +28,7 @@ from veltrix_cli.errors import NotFoundError, StorageError, ValidationError
 from veltrix_cli.net import AllowHost, DnsAnswer, HttpClient, HttpResponse, Resolver, TlsInfo, TlsProber
 from veltrix_cli.paths import ensure_private_dir
 from veltrix_cli.sanitize import clean_text
-from veltrix_cli.services import audit
+from veltrix_cli.services import audit, seals
 from veltrix_cli.services.investigations import get_row
 from veltrix_cli.storage.models import CollectionRunRow, EvidenceRow, InvestigationRow, ObservationRow
 from veltrix_cli.storage.sequences import next_number
@@ -397,19 +397,24 @@ def _state(path: Path, sha256: str) -> str:
     return "ok" if _sha256(path.read_bytes()) == sha256 else "modified"
 
 
-def verify(session: Session, root: Path, ref: str) -> list[Verification]:
+def verify(
+    session: Session, root: Path, ref: str, keys_dir: Path | None = None
+) -> tuple[list[Verification], list[seals.SealCheck]]:
+    """Recompute the hash of every stored file, and check the seals of the investigation."""
     investigation = get_row(session, ref)
     rows = session.scalars(select(EvidenceRow).where(EvidenceRow.investigation_id == investigation.id))
     results = [Verification(row.ref, _state(_file(root, row.sha256), row.sha256), row.sha256) for row in rows]
+    checks = seals.check(session, keys_dir, investigation) if keys_dir is not None else []
     failed = sum(r.status != "ok" for r in results)
+    broken = sum(c.status != "ok" for c in checks)
     audit.record(
         session,
         "evidence.verify",
         object_ref=investigation.ref,
-        result="success" if failed == 0 else "failure",
-        details={"checked": len(results), "failed": failed},
+        result="success" if failed == 0 and broken == 0 else "failure",
+        details={"checked": len(results), "failed": failed, "seals": len(checks), "seals_failed": broken},
     )
-    return results
+    return results, checks
 
 
 def prune(session: Session, root: Path) -> int:

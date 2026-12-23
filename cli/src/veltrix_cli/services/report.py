@@ -20,7 +20,7 @@ from veltrix_cli import __version__
 from veltrix_cli.errors import StorageError, ValidationError
 from veltrix_cli.i18n import _, language
 from veltrix_cli.output import to_json
-from veltrix_cli.services import annotations, audit, correlation, evidence, investigations, observations
+from veltrix_cli.services import annotations, audit, correlation, evidence, investigations, observations, seals
 from veltrix_cli.services.annotations import Kind
 
 MAX_OBSERVATIONS = 100_000
@@ -57,6 +57,10 @@ def _limitations(methods: tuple[str, ...]) -> list[str]:
         _("Confidence levels describe how direct the evidence is; they are not probabilities."),
         _("Notes and hypotheses are the analyst's words, not collected facts."),
         _("Redacted evidence had personal data removed before storage; the hash of the original is kept."),
+        _(
+            "Seals are signed with the analyst's local key and dated by the local clock: they show the evidence did "
+            "not change after sealing, not when it was received. Check them with `veltrix evidence verify`."
+        ),
     ]
 
 
@@ -68,6 +72,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
     proofs = evidence.list_evidence(session, ref, limit=MAX_OBSERVATIONS)
     notes = annotations.list_all(session, ref, Kind.NOTE)
     hypotheses = annotations.list_all(session, ref, Kind.HYPOTHESIS)
+    sealed = seals.list_seals(session, ref)
     by_entity: dict[str, list[dict[str, object]]] = defaultdict(list)
     for fact in facts:
         by_entity[fact.entity].append(fact.as_dict())
@@ -91,6 +96,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
             "evidence": len(proofs),
             "notes": len(notes),
             "hypotheses": len(hypotheses),
+            "seals": len(sealed),
         },
         "runs": [r.as_dict() for r in runs],
         "observations": dict(sorted(by_entity.items())),
@@ -102,6 +108,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
         "hypotheses": [h.as_dict() for h in hypotheses],
         "notes": [n.as_dict() for n in notes],
         "evidence": [e.as_dict() for e in proofs],
+        "seals": [s.as_dict() for s in sealed],
         "limitations": _limitations(investigation.methods),
     }
 
@@ -225,6 +232,18 @@ def to_markdown(data: dict[str, Any]) -> str:
             ],
         )
         if data["evidence"]
+        else [md(_("None.")), ""]
+    )
+    out += [f"## {md(_('Seals'))}", ""]
+    out += (
+        _md_table(
+            [_("Seal"), _("Sealed"), _("Reason"), _("Evidence"), _("Manifest"), _("Key")],
+            [
+                [s["ref"], s["sealed_at"], _(s["reason"]), s["items"], s["manifest_sha256"], s["key_fingerprint"]]
+                for s in data["seals"]
+            ],
+        )
+        if data["seals"]
         else [md(_("None.")), ""]
     )
     out += [f"## {md(_('Limitations'))}", ""]

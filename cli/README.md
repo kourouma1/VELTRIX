@@ -4,9 +4,9 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.5.0.** This version provides:
+**Status: version 0.6.0.** This version provides:
 
-- the configuration, profiles and secrets;
+- the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
 - the local audit trail;
 - **passive collection** with six built-in plugins (DNS, RDAP domain, Certificate Transparency
@@ -16,7 +16,8 @@ API server and no database server.
 - the stored observations;
 - **entities and relations** computed from the observations, observed and inferred kept apart;
 - **evidence**: every raw response received from a source, kept with its SHA-256 hash and
-  verifiable at any time;
+  verifiable at any time, and **sealed**: a signed, chained manifest of every hash, checkable
+  on another machine;
 - **notes and hypotheses** of the analyst, kept apart from the facts;
 - **reports** in JSON, Markdown and HTML, built from the stored data;
 - an interactive console with a start-up banner;
@@ -395,6 +396,42 @@ evidence that the source failed):
   investigation uses.
 - **Audit.** `evidence.export` and `evidence.verify` write an audit event.
 
+### Seals
+
+```sh
+veltrix evidence seals INV-0001                  # S-0001 after each collection that stored evidence
+veltrix evidence seal INV-0001                   # seal now
+veltrix evidence verify INV-0001                 # files and seals; exit code 7 on any failure
+veltrix evidence seal-export S-0001 -f seal.json # manifest, signature and public key
+veltrix evidence seal-check seal.json            # on any machine with VELTRIX
+veltrix evidence key                             # the public key and its fingerprint, to publish
+```
+
+A **seal** lists every piece of evidence of an investigation (number, kind, source, retrieval
+time, hashes) in a canonical JSON manifest (sorted keys, no spaces, UTF-8), signs it with an
+**Ed25519** key and chains it to the previous seal of the investigation (`previous_sha256`).
+
+- **When.** `collect` seals at the end when evidence changed; `evidence seal` seals on request.
+- **The key** is created with the first seal, in the `keys` folder of the data directory
+  (folder 0700, file 0600). Publish its fingerprint (`evidence key`) so that others can tell your
+  seals from anyone else's.
+- **Checks** in `evidence verify`, for each seal: the manifest still matches its hash
+  (`altered`), it was signed by the local key (`unknown_key`), the signature is valid
+  (`bad_signature`), the previous seal is there and unchanged (`broken_chain`), and every listed
+  piece of evidence still has the same hash (`evidence_changed`).
+- **Elsewhere.** The exported file holds no private data beyond the manifest: no private key, no
+  content. `seal-check` checks its hash and signature with the embedded public key. The signature
+  is plain Ed25519 over the manifest bytes, so standard tools can check it too, for example
+  `openssl pkeyutl -verify -pubin -inkey pub.pem -rawin -in manifest.json -sigfile sig.bin`.
+- **What it does not prove.** The time of a seal is the local clock's: whoever holds the key could
+  have sealed at another time. A seal shows the evidence did not change *after* sealing, as
+  attested by that key; it does not show when the evidence was received. No timestamping
+  authority (RFC 3161) is used yet.
+- **The private key is not encrypted.** It is protected by file permissions: protect the data
+  directory. If it is lost, existing seals can no longer be checked locally (`unknown_key`); their
+  exported files stay checkable.
+- **Audit.** `evidence.seal` and `evidence.seal_export` write an audit event.
+
 ## Notes and hypotheses
 
 ```sh
@@ -529,15 +566,27 @@ Environment variables:
 veltrix config secret set shodan_api_key          # asked without echo, twice
 printf '%s' "$KEY" | veltrix config secret set shodan_api_key --stdin
 VELTRIX_SECRET_SHODAN_API_KEY=... veltrix ...    # CI: environment only, nothing on disk
+veltrix config secret migrate                      # move the secrets of the file into the keyring
+veltrix config set secret_store file               # or keyring, or auto (default)
 ```
+
+- **Where a secret goes.** With `secret_store: auto` (the default), into the **system keyring**
+  when a usable one exists (Secret Service on Linux, Keychain on macOS, Credential Locker on
+  Windows), otherwise into the configuration file. `keyring` refuses to fall back: it fails with a
+  configuration error when there is no usable keyring. `file` always uses the file. `doctor`
+  shows which keyring is available.
+- **What the file keeps.** For a secret in the keyring, only its name (`keyring_secrets`), so
+  that `secret list` can show it without reading it. Entries are named `veltrix-osint` /
+  `<profile>/<name>`.
+- **Order of reading.** Environment variable, then keyring, then file.
 
 - **Never as an argument.** A secret is never accepted on the command line, because arguments
   show up in the shell history and in the process list.
 - **Never printed.** `config show` and `secret list` display `********`.
 - **Only to the plugins that ask.** A plugin receives only the secrets it declares in
   `required_configuration`.
-- **Clear text in the file.** Secrets are protected by the 0600 permissions, not encrypted. On
-  a shared machine, use the environment variables instead.
+- **Clear text in the file.** Secrets stored in the file are protected by the 0600 permissions,
+  not encrypted. Prefer the keyring, or the environment variables on a shared machine.
 
 ## Plugins
 
@@ -638,8 +687,8 @@ placeholders.
   certificate. Technology detection relies on a small built-in set of signatures: many
   technologies are not recognized, and a detection is a clue, not a proof.
 - **Not implemented yet:**
-  - signed or timestamped evidence: the hashes prove a file was not modified after storage,
-    not when it was received;
+  - trusted timestamps: seals are signed locally and dated by the local clock, so they show the
+    evidence did not change after sealing, not when it was received (no RFC 3161 authority);
   - PDF reports (print the HTML report instead);
   - a connected mode (API) and workers: everything runs locally and in sequence.
 - **Correlation.** Entities are matched by their exact normalized value. There is no fuzzy
@@ -647,7 +696,8 @@ placeholders.
 - **crt.sh.** The public service is often overloaded and can fail for a while.
 - **Evidence.** DNS answers are kept in a text form, not as raw DNS packets. A response cut by
   the per-run limits is not kept.
-- **Secrets.** In the configuration file they are protected by file permissions, not
-  encrypted.
+- **Secrets.** In the keyring they are as safe as the keyring itself (it is unlocked with your
+  session). In the configuration file they are protected by file permissions, not encrypted. The
+  seal key is a file protected by permissions, not encrypted either.
 - **Network.** DNS rebinding is reduced but not fully excluded (see the network policy).
 - **PostgreSQL.** No driver is installed.

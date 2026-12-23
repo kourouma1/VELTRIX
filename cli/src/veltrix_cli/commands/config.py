@@ -127,11 +127,18 @@ def secret_set(
         raise ValidationError("no terminal to ask for the value", hint="Pipe it in with --stdin.")
     if not value:
         raise ValidationError("the value is empty")
-    state.store.set_secret(name, value, state.profile)
-    state.output.success(_("Secret {name} stored in {path} (owner-only file)").format(name=name, path=state.store.path))
+    where = state.store.set_secret(name, value, state.profile)
+    if where == "keyring":
+        state.output.success(_("Secret {name} stored in the system keyring").format(name=name))
+    else:
+        state.output.success(
+            _("Secret {name} stored in {path} (owner-only file)").format(name=name, path=state.store.path)
+        )
 
 
-@secret_app.command("list", help=_("List the secret names and where each comes from (file or environment)."))
+@secret_app.command(
+    "list", help=_("List the secret names and where each comes from (environment, system keyring or file).")
+)
 @handle_errors
 def secret_list(ctx: typer.Context) -> None:
     state = context.get(ctx)
@@ -143,13 +150,28 @@ def secret_list(ctx: typer.Context) -> None:
     )
 
 
-@secret_app.command("remove", help=_("Remove a secret from the configuration file."))
+@secret_app.command("remove", help=_("Remove a secret from the system keyring and the configuration file."))
 @handle_errors
 def secret_remove(ctx: typer.Context, name: str = typer.Argument(..., help=_("Secret name."))) -> None:
     state = context.get(ctx)
     if not state.store.remove_secret(name, state.profile):
-        raise NotFoundError("no secret named '{name}' in the file", name=name)
+        raise NotFoundError("no secret named '{name}' in the keyring or the file", name=name)
     state.output.success(_("Secret {name} removed").format(name=name))
+
+
+@secret_app.command("migrate", help=_("Move the secrets of the configuration file into the system keyring."))
+@handle_errors
+def secret_migrate(ctx: typer.Context) -> None:
+    state = context.get(ctx)
+    moved = state.store.migrate_secrets(state.profile)
+    if state.output.json:
+        state.output.data({"moved": moved})
+    elif moved:
+        state.output.success(
+            _("{count} secret(s) moved to the system keyring: {names}").format(count=len(moved), names=", ".join(moved))
+        )
+    else:
+        state.output.info(_("No secret in the file: nothing to move."))
 
 
 @profile_app.command("list", help=_("List the profiles."))

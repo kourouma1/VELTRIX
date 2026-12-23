@@ -10,9 +10,9 @@ from veltrix_cli.commands._common import handle_errors, require_ref
 from veltrix_cli.commands._plugins_runtime import Runtime
 from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
-from veltrix_cli.paths import evidence_dir
+from veltrix_cli.paths import evidence_dir, keys_dir
 from veltrix_cli.plugins.registry import discover
-from veltrix_cli.services import collection, investigations
+from veltrix_cli.services import collection, investigations, seals
 from veltrix_cli.services.collection import CollectionRefused, RunResult
 
 HELP = _(
@@ -83,6 +83,15 @@ def collect(
         )
     finally:
         runtime.close()
+    if state.settings.profile.store_evidence:
+        with database.session() as session:
+            sealed = seals.seal(session, keys_dir(), item.ref, reason="collect", only_if_changed=True)
+        if sealed is not None:
+            state.output.detail(
+                _("{seal} sealed {items} piece(s) of evidence of {ref}").format(
+                    seal=sealed.ref, items=sealed.items, ref=sealed.investigation
+                )
+            )
 
     if state.output.json:
         state.output.data(report.as_dict())

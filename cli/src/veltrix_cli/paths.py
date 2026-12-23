@@ -23,6 +23,11 @@ def evidence_dir() -> Path:
     return data_dir() / "evidence"
 
 
+def keys_dir() -> Path:
+    """Where the seal key is kept (owner-only)."""
+    return data_dir() / "keys"
+
+
 def default_config_file() -> Path:
     return config_dir() / "config.yaml"
 

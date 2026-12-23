@@ -7,10 +7,40 @@ from pathlib import Path
 
 os.environ["VELTRIX_LANG"] = "en"  # before the commands are defined: tests read the English texts
 
+import keyring.backend
+import keyring.errors
 import pytest
 from typer.testing import CliRunner, Result
 
 from veltrix_cli.app import app
+from veltrix_cli.config import keystore
+
+
+class MemoryKeyring(keyring.backend.KeyringBackend):
+    """A keyring in memory. Tests never touch the real system keyring."""
+
+    priority = 0  # unusable by default, so secrets go to the file unless a test opts in
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.values: dict[tuple[str, str], str] = {}
+
+    def get_password(self, service: str, username: str) -> str | None:
+        return self.values.get((service, username))
+
+    def set_password(self, service: str, username: str, password: str) -> None:
+        self.values[(service, username)] = password
+
+    def delete_password(self, service: str, username: str) -> None:
+        if self.values.pop((service, username), None) is None:
+            raise keyring.errors.PasswordDeleteError(username)
+
+
+@pytest.fixture(autouse=True)
+def memory_keyring(monkeypatch: pytest.MonkeyPatch) -> MemoryKeyring:
+    backend = MemoryKeyring()
+    monkeypatch.setattr(keystore, "backend", lambda: backend)
+    return backend
 
 
 @pytest.fixture(autouse=True)

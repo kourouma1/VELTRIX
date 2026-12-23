@@ -8,6 +8,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError as PydanticValidationError
 
+from veltrix_cli.config import keystore
 from veltrix_cli.config.model import SETTABLE_KEYS, ConfigFile, Profile
 from veltrix_cli.errors import ConfigError, ValidationError
 from veltrix_cli.paths import default_config_file, ensure_private_dir
@@ -36,12 +37,24 @@ class EffectiveSettings:
     overridden: tuple[str, ...]
 
     def secret(self, name: str) -> str | None:
-        return os.environ.get(SECRET_ENV_PREFIX + name.upper()) or self.profile.secrets.get(name)
+        """The value of a secret: environment first, then the system keyring, then the file."""
+        if value := os.environ.get(SECRET_ENV_PREFIX + name.upper()):
+            return value
+        if name in self.profile.keyring_secrets and (value := keystore.get(self.profile_name, name)):
+            return value
+        return self.profile.secrets.get(name)
 
     def secret_sources(self) -> dict[str, str]:
-        names = set(self.profile.secrets)
+        """Where each secret comes from (env, keyring or file). Values are not read."""
+        names = set(self.profile.secrets) | set(self.profile.keyring_secrets)
         names |= {k[len(SECRET_ENV_PREFIX) :].lower() for k in os.environ if k.startswith(SECRET_ENV_PREFIX)}
-        return {n: ("env" if os.environ.get(SECRET_ENV_PREFIX + n.upper()) else "file") for n in sorted(names)}
+
+        def source(name: str) -> str:
+            if os.environ.get(SECRET_ENV_PREFIX + name.upper()):
+                return "env"
+            return "keyring" if name in self.profile.keyring_secrets else "file"
+
+        return {name: source(name) for name in sorted(names)}
 
 
 class ConfigStore:
@@ -126,26 +139,79 @@ class ConfigStore:
         self.save(config)
         return config
 
-    def set_secret(self, name: str, value: str, profile: str | None = None) -> None:
+    def secret_store(self, profile: str | None = None) -> str:
+        """Where a new secret goes: keyring or file, from `secret_store` and the keyring available."""
+        config = self.load()
+        wanted = config.profiles.get(profile or config.active_profile, Profile()).secret_store
+        if wanted == "file":
+            return "file"
+        usable, name = keystore.describe()
+        if usable:
+            return "keyring"
+        if wanted == "keyring":
+            raise ConfigError(
+                "no usable system keyring ({backend})",
+                hint="Install and unlock one, or use the file store: `veltrix config set secret_store file`.",
+                backend=name,
+            )
+        return "file"
+
+    def set_secret(self, name: str, value: str, profile: str | None = None) -> str:
+        """Store a secret where `secret_store` says. Returns where it went: keyring or file."""
         config = self.load()
         target = profile or config.active_profile
         data = config.profiles.get(target, Profile()).model_dump()
-        data["secrets"][name] = value
+        was_in_keyring = name in data["keyring_secrets"]
+        where = self.secret_store(target)
+        if where == "keyring":
+            data["secrets"].pop(name, None)  # one place only
+            data["keyring_secrets"] = sorted({*data["keyring_secrets"], name})
+        else:
+            data["secrets"][name] = value
+            data["keyring_secrets"] = [n for n in data["keyring_secrets"] if n != name]
         try:
             config.profiles[target] = Profile.model_validate(data)
         except PydanticValidationError as exc:
             raise ValidationError(
                 "secret name: {details}", hint="Use lowercase letters, digits and _.", details=_format_errors(exc)
             ) from exc
+        if where == "keyring":
+            keystore.put(target, name, value)
+        elif was_in_keyring:
+            keystore.delete(target, name)
         self.save(config)
+        return where
 
     def remove_secret(self, name: str, profile: str | None = None) -> bool:
         config = self.load()
         target = profile or config.active_profile
-        removed = config.profiles.get(target, Profile()).secrets.pop(name, None) is not None
+        current = config.profiles.get(target, Profile())
+        removed = current.secrets.pop(name, None) is not None
+        if name in current.keyring_secrets:
+            keystore.delete(target, name)
+            current.keyring_secrets = [n for n in current.keyring_secrets if n != name]
+            removed = True
         if removed:
             self.save(config)
         return removed
+
+    def migrate_secrets(self, profile: str | None = None) -> list[str]:
+        """Move the secrets of the file into the system keyring. Returns the names moved."""
+        config = self.load()
+        target = profile or config.active_profile
+        usable, name = keystore.describe()
+        if not usable:
+            raise ConfigError("no usable system keyring ({backend})", hint="Install and unlock one.", backend=name)
+        current = config.profiles.get(target, Profile())
+        moved = sorted(current.secrets)
+        for secret in moved:
+            keystore.put(target, secret, current.secrets[secret])
+        current.keyring_secrets = sorted({*current.keyring_secrets, *moved})
+        current.secrets = {}
+        if moved:
+            config.profiles[target] = current
+            self.save(config)
+        return moved
 
     def use_profile(self, name: str, create: bool = False) -> ConfigFile:
         config = self.load()

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 
+from veltrix_cli.config import keystore
 from veltrix_cli.config.store import ConfigStore
 from veltrix_cli.errors import VeltrixError
 from veltrix_cli.paths import data_dir, ensure_private_dir
@@ -122,6 +123,13 @@ def _network(timeout: float) -> Check:
     return Check("network", CheckStatus.OK, "DNS resolution works (example.org)")
 
 
+def _keyring() -> Check:
+    usable, name = keystore.describe()
+    if usable:
+        return Check("keyring", CheckStatus.OK, f"system keyring available ({name})")
+    return Check("keyring", CheckStatus.WARN, f"no usable system keyring ({name}): secrets go to the file")
+
+
 def run_checks(store: ConfigStore, profile: str | None, *, network: bool = False) -> list[Check]:
     checks: list[Callable[[], Check]] = [_python, lambda: _config(store, profile), _data_dir]
     try:
@@ -133,7 +141,7 @@ def run_checks(store: ConfigStore, profile: str | None, *, network: bool = False
         )
     except VeltrixError:
         url, disabled, timeout = os.environ.get("VELTRIX_DATABASE_URL"), [], 10.0
-    checks += [lambda: _database(url), lambda: _plugins(disabled)]
+    checks += [lambda: _database(url), lambda: _plugins(disabled), _keyring]
     if network:
         checks.append(lambda: _network(timeout))
     return [check() for check in checks]

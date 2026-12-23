@@ -162,6 +162,17 @@
 </table>
 {% else %}<p class="note">{{ _("None.") }}</p>{% endif %}
 
+<h2>{{ _("Seals") }}</h2>
+{% if data.seals %}
+<table>
+  <tr><th>{{ _("Seal") }}</th><th>{{ _("Sealed") }}</th><th>{{ _("Reason") }}</th><th>{{ _("Evidence") }}</th><th>{{ _("Manifest") }}</th><th>{{ _("Key") }}</th></tr>
+  {% for s in data.seals %}
+  <tr><td class="mono nw">{{ s.ref }}</td><td class="nw">{{ s.sealed_at | when }}</td><td>{{ _(s.reason) }}</td><td class="nw">{{ s.items }}</td>
+      <td class="mono">{{ s.manifest_sha256 }}</td><td class="mono">{{ s.key_fingerprint }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="note">{{ _("None.") }}</p>{% endif %}
+
 <h2>{{ _("Limitations") }}</h2>
 <ul>{% for item in data.limitations %}<li>{{ item }}</li>{% endfor %}</ul>
 

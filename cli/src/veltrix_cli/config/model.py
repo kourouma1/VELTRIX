@@ -8,6 +8,7 @@ OutputFormat = Literal["table", "json"]
 ColorMode = Literal["auto", "always", "never"]
 LogLevel = Literal["debug", "info", "warning", "error"]
 Language = Literal["auto", "en", "fr"]
+SecretStore = Literal["auto", "keyring", "file"]
 SecretName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{1,63}$")]
 ProfileName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
 
@@ -38,7 +39,10 @@ class Profile(BaseModel):
     store_evidence: bool = True  # keep raw source responses with their hash during collection
     network: NetworkSettings = Field(default_factory=NetworkSettings)
     plugins: PluginSettings = Field(default_factory=PluginSettings)
-    secrets: dict[SecretName, str] = Field(default_factory=dict)
+    # Where `config secret set` stores a value: the system keyring (auto: when one is usable) or this file.
+    secret_store: SecretStore = "auto"  # noqa: S105  # nosec B105 - a store name, not a secret
+    secrets: dict[SecretName, str] = Field(default_factory=dict)  # file store, owner-only file
+    keyring_secrets: list[SecretName] = Field(default_factory=list)  # names only: the values are in the keyring
 
     @field_validator("database_url")
     @classmethod
@@ -63,6 +67,7 @@ SETTABLE_KEYS: tuple[str, ...] = (
     "log_level",
     "database_url",
     "store_evidence",
+    "secret_store",
     "network.timeout_seconds",
     "network.user_agent",
 )

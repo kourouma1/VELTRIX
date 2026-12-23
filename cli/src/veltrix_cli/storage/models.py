@@ -221,3 +221,32 @@ class AnnotationRow(Base):
         Index("ix_annotations_investigation", "investigation_id", "kind"),
         UniqueConstraint("kind", "number", name="uq_annotations_kind_number"),
     )
+
+
+class SealRow(Base):
+    """A signed manifest of an investigation's evidence at one moment (S-0001).
+
+    The manifest lists every piece of evidence with its hash; it is signed with the local seal key
+    and chained to the previous seal of the same investigation. It proves the evidence has not
+    changed since the seal, as attested by that key; the time is the local clock's.
+    """
+
+    __tablename__ = "seals"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    number: Mapped[int] = mapped_column(Integer, unique=True, nullable=False)
+    investigation_id: Mapped[str] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False)
+    sealed_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False)
+    reason: Mapped[str] = mapped_column(String(32), nullable=False)  # collect | manual
+    items: Mapped[int] = mapped_column(Integer, nullable=False)
+    manifest: Mapped[str] = mapped_column(Text, nullable=False)  # canonical JSON, the signed bytes
+    manifest_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    previous_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    signature: Mapped[str] = mapped_column(String(200), nullable=False)  # base64 Ed25519 signature
+    key_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)  # SHA-256 of the public key
+
+    @property
+    def ref(self) -> str:
+        return f"S-{self.number:04d}"
+
+    __table_args__ = (Index("ix_seals_investigation", "investigation_id", "number"),)

@@ -4,19 +4,25 @@ from pathlib import Path
 from typing import Annotated
 
 import typer
+from rich.text import Text
 
 from veltrix_cli import context
 from veltrix_cli.commands._common import handle_errors, require_ref
 from veltrix_cli.commands.observations import RefArg
+from veltrix_cli.errors import ValidationError
 from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
-from veltrix_cli.paths import evidence_dir
+from veltrix_cli.paths import evidence_dir, keys_dir
 from veltrix_cli.services import evidence as service
+from veltrix_cli.services import seals
+from veltrix_cli.services.report import write
 
 app = typer.Typer(
     help=_("Raw responses received from sources during collection, with their SHA-256 hash."), no_args_is_help=True
 )
 EvidenceArg = Annotated[str, typer.Argument(help=_("EV-000001 or 1."))]
+SealArg = Annotated[str, typer.Argument(help=_("S-0001 or 1."))]
+MAX_SEAL_FILE = 20_000_000
 
 
 def _size(value: int) -> str:
@@ -83,20 +89,168 @@ def export(
     state.output.success(_("{ref} written to {path}").format(ref=exported, path=written))
 
 
-@app.command("verify", help=_("Recompute the hash of every stored response of an investigation."))
+@app.command("verify", help=_("Recompute the hash of every stored response of an investigation, and check its seals."))
 @handle_errors
 def verify(ctx: typer.Context, ref: RefArg = None) -> None:
     state = context.get(ctx)
     with state.database.session() as session:
-        results = service.verify(session, evidence_dir(), require_ref(ref))
+        results, checks = service.verify(session, evidence_dir(), require_ref(ref), keys_dir())
     failed = [r for r in results if r.status != "ok"]
+    broken = [c for c in checks if c.status != "ok"]
     if state.output.json:
-        state.output.data({"checked": len(results), "failed": len(failed), "results": [r.as_dict() for r in results]})
+        state.output.data(
+            {
+                "checked": len(results),
+                "failed": len(failed),
+                "results": [r.as_dict() for r in results],
+                "seals": [c.as_dict() for c in checks],
+                "seals_failed": len(broken),
+            }
+        )
     else:
         state.output.table(
             [r.as_dict() | {"status": _(r.status)} for r in failed],
             [("ref", _("Ref")), ("status", _("Status")), ("sha256", "SHA-256")],
             empty=_("{count} piece(s) of evidence checked: all intact.").format(count=len(results)),
         )
-    if failed:
+        if broken:
+            state.output.table(
+                [c.as_dict() | {"status": _(c.status), "detail": c.detail or ""} for c in broken],
+                [("ref", _("Seal")), ("status", _("Status")), ("detail", _("Detail"))],
+            )
+        elif checks:
+            state.output.info(
+                _("{count} seal(s) checked: signatures valid, chain complete, evidence unchanged.").format(
+                    count=len(checks)
+                )
+            )
+        else:
+            state.output.info(_("No seal yet: run `veltrix evidence seal`."))
+    if failed or broken:
         raise typer.Exit(int(ExitCode.CHECK_FAILED))
+
+
+@app.command(
+    "seal",
+    help=_(
+        "Seal the current evidence of an investigation: a manifest of every hash, signed with the local seal key "
+        "and chained to the previous seal. `collect` seals automatically."
+    ),
+)
+@handle_errors
+def seal(ctx: typer.Context, ref: RefArg = None) -> None:
+    state = context.get(ctx)
+    with state.database.session() as session:
+        made = seals.seal(session, keys_dir(), require_ref(ref), reason="manual")
+    if made is None:
+        raise ValidationError("this investigation has no evidence to seal yet", hint="Run `veltrix collect` first.")
+    if state.output.json:
+        state.output.data(made.as_dict())
+        return
+    state.output.success(
+        _("{seal} sealed {items} piece(s) of evidence of {ref}").format(
+            seal=made.ref, items=made.items, ref=made.investigation
+        )
+    )
+
+
+@app.command("seals", help=_("List the seals of an investigation."))
+@handle_errors
+def seals_cmd(ctx: typer.Context, ref: RefArg = None) -> None:
+    state = context.get(ctx)
+    with state.database.session() as session:
+        items = seals.list_seals(session, require_ref(ref))
+    if state.output.json:
+        state.output.data([s.as_dict() for s in items])
+        return
+    state.output.table(
+        [
+            s.as_dict()
+            | {
+                "reason": _(s.reason),
+                "manifest_sha256": s.manifest_sha256[:16] + "…",
+                "key_fingerprint": s.key_fingerprint[:16] + "…",
+            }
+            for s in items
+        ],
+        [
+            ("ref", _("Seal")),
+            ("sealed_at", _("Sealed")),
+            ("reason", _("Reason")),
+            ("items", _("Evidence")),
+            ("manifest_sha256", _("Manifest")),
+            ("key_fingerprint", _("Key")),
+        ],
+        empty=_("No seal yet: run `veltrix evidence seal`."),
+    )
+
+
+@app.command(
+    "seal-export",
+    help=_("Write a seal as a self-contained JSON file (manifest, signature, public key), checkable elsewhere."),
+)
+@handle_errors
+def seal_export(
+    ctx: typer.Context,
+    ref: SealArg,
+    file: Annotated[Path, typer.Option("--file", "-f", help=_("Destination file (owner-only permissions)."))],
+    force: Annotated[bool, typer.Option("--force", help=_("Replace the file if it exists."))] = False,
+) -> None:
+    import json  # noqa: PLC0415
+
+    state = context.get(ctx)
+    with state.database.session() as session:
+        exported, document = seals.export_document(session, keys_dir(), ref)
+    written = write(json.dumps(document, indent=2, ensure_ascii=False) + "\n", file, force=force)
+    state.output.success(_("Seal {ref} written to {path}").format(ref=exported, path=written))
+
+
+@app.command(
+    "seal-check",
+    help=_(
+        "Check an exported seal file on its own: manifest hash and signature by its public key. "
+        "Compare the key fingerprint with the one the analyst published."
+    ),
+)
+@handle_errors
+def seal_check(
+    ctx: typer.Context,
+    file: Annotated[Path, typer.Argument(help=_("Seal file written by `seal-export`."), exists=True, dir_okay=False)],
+) -> None:
+    state = context.get(ctx)
+    if file.stat().st_size > MAX_SEAL_FILE:
+        raise ValidationError("the file is too large to be a seal")
+    result = seals.check_document(file.read_bytes())
+    if state.output.json:
+        state.output.data(result.as_dict())
+    elif result.valid:
+        state.output.success(
+            _("Valid seal {seal} of {investigation}: {items} piece(s) of evidence, sealed {date}.").format(
+                seal=result.seal, investigation=result.investigation, items=result.items, date=result.sealed_at
+            )
+        )
+        state.output.info(_("Signed by the key {fingerprint}.").format(fingerprint=result.key_fingerprint))
+    else:
+        state.output.error(_("Invalid seal: {reason}").format(reason=_(result.reason or "")))
+    if not result.valid:
+        raise typer.Exit(int(ExitCode.CHECK_FAILED))
+
+
+@app.command("key", help=_("Show the public seal key and its fingerprint, to publish with your exported seals."))
+@handle_errors
+def key(ctx: typer.Context) -> None:
+    state = context.get(ctx)
+    found = seals.load_key(keys_dir(), create=False)
+    if found is None:
+        raise ValidationError("no seal key yet: it is created with the first seal")
+    public = found.public_key()
+    data = {
+        "algorithm": seals.ALGORITHM,
+        "fingerprint": seals.fingerprint(public),
+        "public_key": seals.public_pem(public),
+    }
+    if state.output.json:
+        state.output.data(data)
+        return
+    state.output.record({"algorithm": data["algorithm"], "fingerprint": data["fingerprint"]})
+    state.output.data(Text(data["public_key"].rstrip("\n")))
