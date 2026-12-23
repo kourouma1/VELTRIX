@@ -48,11 +48,14 @@ class ScopedHttp:
         max_bytes: int | None = None,
         timeout: float | None = None,
         allow_host: AllowHost | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> HttpResponse:  # the plugin cannot widen the rule: its own allow_host is ignored
         host = _host(url)
         if not self._third_party(host):
             raise NetworkError(f"refused {host}: it is a target, and sources are queried through third parties")
-        return self._inner.get_json(url, max_bytes=max_bytes, timeout=timeout, allow_host=self._third_party)
+        return self._inner.get_json(
+            url, max_bytes=max_bytes, timeout=timeout, allow_host=self._third_party, headers=headers
+        )
 
     def get_feed(
         self,

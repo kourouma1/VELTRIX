@@ -864,7 +864,19 @@ GUIDES: dict[str, Guide] = {
     "config secret": _g(
         "Stores API keys and other secrets, in the system keyring when there is one.",
         "Enregistre les clés d'API et autres secrets, dans le trousseau du système quand il y en a un.",
-        (("veltrix config secret set abusech_auth_key", "Store the abuse.ch key.", "Enregistrer la clé abuse.ch."),),
+        (
+            ("veltrix config secret set abusech_auth_key", "Store the abuse.ch key.", "Enregistrer la clé abuse.ch."),
+            (
+                "veltrix config secret set otx_api_key",
+                "Store the AlienVault OTX key.",
+                "Enregistrer la clé AlienVault OTX.",
+            ),
+            (
+                "veltrix config secret set virustotal_api_key",
+                "Store the VirusTotal key.",
+                "Enregistrer la clé VirusTotal.",
+            ),
+        ),
     ),
     "config secret set": _g(
         "Stores a secret. The value is asked without being shown, or read from standard input. Never type it on "

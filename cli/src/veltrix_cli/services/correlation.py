@@ -60,6 +60,7 @@ OBSERVED: dict[str, tuple[str, str]] = {
     "internetdb.hostname": ("hostname_seen", "domain"),
     "internetdb.vuln": ("reported_vulnerability", "vulnerability"),
     "threatfox.malware": ("reported_for_malware", "malware"),
+    "otx.malware": ("reported_for_malware", "malware"),
     "urlhaus.malware_url": ("serves_reported_malware_url", "url"),
     "account.found": ("has_account", "profile"),
     "social.profile_link": ("links_to_profile", "profile"),

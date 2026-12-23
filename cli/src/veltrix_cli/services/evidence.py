@@ -90,8 +90,11 @@ class RecordingHttp:
         max_bytes: int | None = None,
         timeout: float | None = None,
         allow_host: AllowHost | None = None,
-    ) -> HttpResponse:
-        response = self._inner.get_json(url, max_bytes=max_bytes, timeout=timeout, allow_host=allow_host)
+        headers: Mapping[str, str] | None = None,
+    ) -> HttpResponse:  # the request headers (an API key) are never part of the evidence
+        response = self._inner.get_json(
+            url, max_bytes=max_bytes, timeout=timeout, allow_host=allow_host, headers=headers
+        )
         stored = self._redact(response.url, response.body)
         self._recorder.add(
             RawResponse(

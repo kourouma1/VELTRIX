@@ -89,10 +89,11 @@ def collect(
                 plugin=name,
                 secret=missing[name][0],
             )
-    if missing:
+    unset = {} if plugins else missing  # with -p, the plugins not asked for would not run anyway
+    if unset:
         state.output.info(
             _("Skipped, a secret is missing: {plugins}").format(
-                plugins=", ".join(f"{name} ({', '.join(secrets)})" for name, secrets in sorted(missing.items()))
+                plugins=", ".join(f"{name} ({', '.join(secrets)})" for name, secrets in sorted(unset.items()))
             )
         )
     try:

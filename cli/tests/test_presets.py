@@ -26,10 +26,11 @@ def test_builtin_presets_name_real_plugins_and_modules() -> None:
         assert set(preset.plugins) <= installed, name
         assert presets.resolve(presets.find(name, {}), found), name
     threat = presets.resolve(presets.find("threat", {}), found)
-    assert threat == {"threat-feeds", "greynoise", "internetdb", "urlhaus", "threatfox"}
+    assert threat == {"threat-feeds", "greynoise", "internetdb", "urlhaus", "threatfox", "otx", "virustotal"}
     discreet = presets.resolve(presets.find("discreet", {}), found)
     # No lookup service receives the targets: no crt.sh, GreyNoise, Shodan, abuse.ch or account platforms.
     assert not discreet & {"ct-subdomains", "greynoise", "internetdb", "urlhaus", "threatfox", "username-presence"}
+    assert not discreet & {"otx", "virustotal"}
     assert not discreet & {"identity-links", "web-tech", "tls-cert"}
 
 

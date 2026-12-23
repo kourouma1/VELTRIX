@@ -38,9 +38,11 @@ class FakeHttp:
     feeds: dict[str, HttpResponse] = field(default_factory=dict)  # answers of get_feed
     posted: dict[tuple[str, bytes], tuple[int, Any]] = field(default_factory=dict)  # answers of post
     sent: list[tuple[str, bytes, dict[str, str]]] = field(default_factory=list)  # every POST, headers included
+    got: list[dict[str, str]] = field(default_factory=list)  # the extra headers of every get_json
 
-    def get_json(self, url: str, **_limits: object) -> HttpResponse:
+    def get_json(self, url: str, *, headers: dict[str, str] | None = None, **_limits: object) -> HttpResponse:
         self.asked.append(url)
+        self.got.append(dict(headers or {}))
         if url not in self.pages:
             raise NetworkError(f"unexpected URL {url}")
         status, data = self.pages[url]

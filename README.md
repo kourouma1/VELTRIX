@@ -25,10 +25,10 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.15.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
+> La version 0.16.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats) et compare les cibles à des **listes publiques de menaces**
 > (Tor, Feodo Tracker, Spamhaus DROP, OpenPhish) sans les envoyer à leurs mainteneurs, et interroge URLhaus et
-> ThreatFox (abuse.ch) avec votre clé gratuite. Elle cherche aussi les **comptes publics** portant un pseudonyme sur dix
+> ThreatFox (abuse.ch), AlienVault OTX et VirusTotal avec vos clés. Elle cherche aussi les **comptes publics** portant un pseudonyme sur dix
 > plateformes, sans garder de données personnelles inutiles, et les **liens déclarés ou vérifiés** sur ces comptes (sans
 > jamais collecter de publications). Si le périmètre l'autorise, elle identifie aussi les
 > **technologies web** et lit le **certificat TLS** d'un site par une requête ordinaire. Elle conserve chaque réponse
@@ -77,8 +77,8 @@ menaces, technologies, géographie, relations et rapports.
 |---|---|
 | **Socle** | 🟢 Configuration et profils, secrets (trousseau système ou fichier), sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
 | **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthodes), liste, clôture, suppression. Méthode passive toujours autorisée, contact direct seulement avec `--allow-direct`. |
-| **Collecte passive** | 🟢 Treize plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC), listes de menaces, GreyNoise, Shodan InternetDB, URLhaus, ThreatFox, pseudonymes et liens déclarés. |
-| **Menaces** | 🟢 `threat-feeds` : listes publiques téléchargées entières et comparées **en local**, la cible n'est jamais envoyée (relais de sortie Tor, serveurs de commande Feodo Tracker d'abuse.ch, réseaux Spamhaus DROP, URL d'hameçonnage OpenPhish). Chaque liste est gardée une heure, vérifiée par son empreinte et conservée comme preuve à chaque collecte. `greynoise` (balayages d'internet vus par GreyNoise) et `internetdb` (ports, noms, produits et vulnérabilités signalées par Shodan) reçoivent l'adresse IP. Aucune clé d'API pour ces trois plugins. Avec une clé abuse.ch gratuite (`veltrix config secret set abusech_auth_key`), `urlhaus` (URL de diffusion de malwares sur un hôte, fichiers téléchargés) et `threatfox` (indicateurs de compromission, famille de malware, confiance du rapporteur) ; la clé part uniquement dans un en-tête et n'est jamais conservée. Sans clé, ces deux plugins sont sautés et la collecte le dit. Une inscription sur une liste est un fait sur la liste, pas un verdict sur le propriétaire ; une absence ne prouve rien. |
+| **Collecte passive** | 🟢 Quinze plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC), listes de menaces, GreyNoise, Shodan InternetDB, URLhaus, ThreatFox, AlienVault OTX, VirusTotal, pseudonymes et liens déclarés. |
+| **Menaces** | 🟢 `threat-feeds` : listes publiques téléchargées entières et comparées **en local**, la cible n'est jamais envoyée (relais de sortie Tor, serveurs de commande Feodo Tracker d'abuse.ch, réseaux Spamhaus DROP, URL d'hameçonnage OpenPhish). Chaque liste est gardée une heure, vérifiée par son empreinte et conservée comme preuve à chaque collecte. `greynoise` (balayages d'internet vus par GreyNoise) et `internetdb` (ports, noms, produits et vulnérabilités signalées par Shodan) reçoivent l'adresse IP. Aucune clé d'API pour ces trois plugins. Avec une clé abuse.ch gratuite (`veltrix config secret set abusech_auth_key`), `urlhaus` (URL de diffusion de malwares sur un hôte, fichiers téléchargés) et `threatfox` (indicateurs de compromission, famille de malware, confiance du rapporteur) ; la clé part uniquement dans un en-tête et n'est jamais conservée. Avec vos clés, `otx` (rapports « pulses » de la communauté AlienVault OTX, familles de malware et techniques ATT&CK citées) et `virustotal` (verdicts des moteurs de sécurité, catégories, score de la communauté ; consultation seulement, rien n'est jamais soumis à l'analyse, 4 requêtes par minute avec une clé gratuite). Sans clé, ces plugins sont sautés et la collecte le dit. Une inscription sur une liste est un fait sur la liste, pas un verdict sur le propriétaire ; une absence ne prouve rien. |
 | **Contact direct** | 🟢 Deux plugins, exécutés seulement si le périmètre l'autorise : `web-tech` (technologies web, en-têtes de sécurité présents ou absents, attributs des cookies, à partir d'une requête HTTPS sur la page d'accueil) et `tls-cert` (certificat du port 443 : noms, émetteur, validité, clé, confiance). Les valeurs des cookies ne sont jamais conservées. |
 | **Fichiers de l'analyste** | 🟢 `file add` : images (JPEG, PNG, TIFF, WebP, GIF) et documents (PDF, DOCX, XLSX, PPTX) de 50 Mo au plus, type vérifié sur le contenu, conservés comme preuves et scellés. Trois plugins locaux, sans aucun accès réseau, exécutés dans un processus séparé limité en mémoire, en temps et sans droit d'écriture : `image-meta` (appareil, logiciel, date, auteur, empreinte perceptuelle), `image-gps` (position GPS) et `document-meta` (auteur, logiciel, dates, société, pages, macros présentes ou non). Pas d'analyse antivirus. |
 | **Observations** | 🟢 Faits observés avec source, date, validité et niveau de confiance justifié ; historique des exécutions. |
@@ -104,8 +104,8 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.15.0 · VELTRIX OSINT                                ]
-+ -- --=[ 18 plugins · 12/12 modules disponibles                         ]
+       =[ veltrix v0.16.0 · VELTRIX OSINT                                ]
++ -- --=[ 20 plugins · 12/12 modules disponibles                         ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
 
@@ -223,8 +223,10 @@ Premiers pas, sur une cible pour laquelle vous avez une autorisation écrite :
 uv run veltrix investigation create -n "Audit ACME" -p "Mission ENG-2026-014, autorisation écrite" \
   -t domain:example.org -t ip:203.0.113.7
 
-# 2. Facultatif : la clé gratuite abuse.ch pour URLhaus et ThreatFox (demandée sans écho, rangée dans le trousseau)
-uv run veltrix config secret set abusech_auth_key
+# 2. Facultatif : vos clés d'API (demandées sans écho, rangées dans le trousseau)
+uv run veltrix config secret set abusech_auth_key     # URLhaus et ThreatFox, gratuite
+uv run veltrix config secret set otx_api_key          # AlienVault OTX, gratuite
+uv run veltrix config secret set virustotal_api_key   # VirusTotal
 
 # 3. Collecte passive : DNS, RDAP, certificats, listes de menaces, réputation
 uv run veltrix collect 1
@@ -302,7 +304,7 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Horodatage certifié des scellés (RFC 3161), racines d'autorités épinglées
 - [x] Module menaces : listes publiques comparées en local, réputation IP (GreyNoise, Shodan InternetDB)
 - [x] Sources de menaces à clé d'API : URLhaus et ThreatFox (abuse.ch)
-- [ ] Autres sources à clé (AlienVault OTX, VirusTotal)
+- [x] Autres sources à clé : AlienVault OTX et VirusTotal (consultation seulement)
 - [x] Aide détaillée de chaque commande avec exemples (`veltrix help COMMANDE`), filtres sur toutes les listes, sortie CSV
 - [x] Préréglages de collecte (`--preset`), intégrés ou personnels, dont un mode discret
 - [x] Export STIX 2.1 avec marquage TLP (faits observés seulement, sans indicateurs ni inférences)

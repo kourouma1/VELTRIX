@@ -51,7 +51,7 @@ class Report:
     format: ReportFormat
 
 
-THREAT_TYPES = ("threat.", "greynoise.", "internetdb.", "urlhaus.", "threatfox.")
+THREAT_TYPES = ("threat.", "greynoise.", "internetdb.", "urlhaus.", "threatfox.", "otx.", "virustotal.")
 PEOPLE_TYPES = ("account.",)
 SOCIAL_TYPES = ("social.",)
 

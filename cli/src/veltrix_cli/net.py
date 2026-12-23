@@ -44,6 +44,8 @@ MAX_FEED_AGE = timedelta(hours=24)  # no plugin may reuse a copy older than this
 # Headers a caller may not set on a POST: the client decides them.
 RESERVED_HEADERS = frozenset({"host", "content-type", "content-length", "accept", "user-agent", "cookie", "connection"})
 REDIRECT_CODES = {301, 302, 303, 307, 308}
+# Sources whose free quota is lower than one request a second: their requests are spaced further.
+HOST_INTERVALS: dict[str, float] = {"www.virustotal.com": 15.0}  # 4 requests a minute on a free key
 
 Resolve = Callable[[str], list[str]]
 AllowHost = Callable[[str], bool]  # whether a caller may reach a host (checked on every hop)
@@ -103,6 +105,7 @@ class HttpClient(Protocol):
         max_bytes: int | None = None,
         timeout: float | None = None,
         allow_host: AllowHost | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> HttpResponse: ...
 
     def get_page(
@@ -179,8 +182,9 @@ class SafeHttpClient:
         self._client.close()
 
     def _pace(self, host: str) -> None:
+        interval = max(self._min_interval, HOST_INTERVALS.get(host, 0.0))
         with self._lock:
-            wait = self._last.get(host, -1e9) + self._min_interval - time.monotonic()
+            wait = self._last.get(host, -1e9) + interval - time.monotonic()
             if wait > 0:
                 self._sleep(wait)
             self._last[host] = time.monotonic()
@@ -192,14 +196,19 @@ class SafeHttpClient:
         max_bytes: int | None = None,
         timeout: float | None = None,
         allow_host: AllowHost | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> HttpResponse:
         """GET a JSON document. 4xx/5xx come back with `data=None`; policy and transport errors raise.
+
+        Extra `headers` (an API key) are checked like those of `post`, never kept or logged, and a
+        request carrying them never follows a redirect: the 3xx comes back as it is, so the key only
+        ever goes to the host that was asked.
 
         A plugin may ask for a larger response or a longer wait for a slow source, within bounds.
         `allow_host` is checked on every URL: the first one is refused, a redirect to a host it
         refuses is not followed and comes back as the 3xx response itself.
         """
-        response = self._fetch(url, JSON_ACCEPT, max_bytes, timeout, allow_host)
+        response = self._fetch(url, JSON_ACCEPT, max_bytes, timeout, allow_host, _checked(headers))
         if response.status != 200:
             return response
         try:
@@ -275,11 +284,7 @@ class SafeHttpClient:
         host = check_public_url(url, self._resolve)
         if allow_host is not None and not allow_host(host):
             raise NetworkError(f"refused {host}: outside what this plugin may reach")
-        extra = dict(headers or {})
-        if any(name.lower() in RESERVED_HEADERS for name in extra):
-            raise NetworkError("refused: a reserved header cannot be set by the caller")
-        if any("\r" in value or "\n" in value for value in extra.values()):
-            raise NetworkError("refused: a header value cannot hold a line break")
+        extra = _checked(headers)
         self._pace(host)
         try:
             with self._client.stream(
@@ -296,7 +301,13 @@ class SafeHttpClient:
         return HttpResponse(url, response.status_code, None, data, media_type, _headers(response))
 
     def _fetch(
-        self, url: str, accept: str, max_bytes: int | None, timeout: float | None, allow_host: AllowHost | None
+        self,
+        url: str,
+        accept: str,
+        max_bytes: int | None,
+        timeout: float | None,
+        allow_host: AllowHost | None,
+        extra: Mapping[str, str] | None = None,
     ) -> HttpResponse:
         limit = min(max_bytes or self._max_bytes, MAX_BYTES_CEILING)
         wait = min(timeout, 120.0) if timeout else None
@@ -307,8 +318,10 @@ class SafeHttpClient:
             self._pace(host)
             try:
                 with self._client.stream(
-                    "GET", url, headers={"Accept": accept}, timeout=wait or self._client.timeout
+                    "GET", url, headers={**(extra or {}), "Accept": accept}, timeout=wait or self._client.timeout
                 ) as response:
+                    if response.status_code in REDIRECT_CODES and extra:  # a credential never follows a redirect
+                        return HttpResponse(url, response.status_code, None, b"", None, _headers(response))
                     if response.status_code in REDIRECT_CODES:
                         location = response.headers.get("location")
                         if not location:
@@ -398,6 +411,16 @@ def _write_private(path: Path, content: bytes) -> None:
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
+
+
+def _checked(headers: Mapping[str, str] | None) -> dict[str, str]:
+    """Extra request headers of a caller: never one the client sets itself, never a line break."""
+    extra = dict(headers or {})
+    if any(name.lower() in RESERVED_HEADERS for name in extra):
+        raise NetworkError("refused: a reserved header cannot be set by the caller")
+    if any("\r" in value or "\n" in value for value in extra.values()):
+        raise NetworkError("refused: a header value cannot hold a line break")
+    return extra
 
 
 def _headers(response: httpx.Response) -> tuple[tuple[str, str], ...]:

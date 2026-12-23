@@ -88,7 +88,7 @@ def test_builtin_plugins_provide_their_modules(run_json) -> None:  # type: ignor
         "domain": ["ct-subdomains", "dns-records", "rdap-domain", "tls-cert"],
         "email": ["email-auth"],
         "ip": ["internetdb", "rdap-ip", "reverse-dns"],
-        "threat": ["greynoise", "threat-feeds", "threatfox", "urlhaus"],
+        "threat": ["greynoise", "otx", "threat-feeds", "threatfox", "urlhaus", "virustotal"],
         "people": ["username-presence"],
         "social": ["identity-links"],
         "image": ["image-meta"],

@@ -4,18 +4,19 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.15.0.** This version provides:
+**Status: version 0.16.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
 - the local audit trail;
-- **passive collection** with nine built-in plugins (DNS, RDAP domain, Certificate Transparency
-  subdomains, reverse DNS, RDAP IP, email DNS configuration, threat lists, GreyNoise, Shodan
-  InternetDB);
+- **passive collection** with fifteen built-in plugins (DNS, RDAP domain, Certificate
+  Transparency subdomains, reverse DNS, RDAP IP, email DNS configuration, threat lists, GreyNoise,
+  Shodan InternetDB, URLhaus, ThreatFox, AlienVault OTX, VirusTotal, usernames, declared links);
 - **threat intelligence**: public threat lists (Tor exits, Feodo Tracker, Spamhaus DROP,
   OpenPhish) compared **locally**, without sending the target, and two reputation services for
   IP addresses (GreyNoise community, Shodan InternetDB), all without an API key; with a free
-  abuse.ch key, **URLhaus** and **ThreatFox** reports;
+  abuse.ch key, **URLhaus** and **ThreatFox** reports; with your keys, **AlienVault OTX** community
+  reports and **VirusTotal** verdicts (lookups only, never a submission);
 - **people intelligence**: public accounts carrying a username on ten platforms, through their
   public APIs, with data minimization (no names, biographies, avatars or locations kept);
 - **social intelligence**: the links an account holder declares on GitHub, Codeberg,
@@ -325,11 +326,11 @@ every collection.
 | Preset | Runs |
 |---|---|
 | `infrastructure` | modules domain, ip, email and technology (direct plugins only if the scope allows them) |
-| `threat` | module threat (public lists, GreyNoise, URLhaus, ThreatFox) and Shodan InternetDB |
+| `threat` | module threat (public lists, GreyNoise, URLhaus, ThreatFox, OTX, VirusTotal) and Shodan InternetDB |
 | `identity` | modules people and social |
 | `files` | modules image, geo and document: the files added to the investigation |
 | `quick` | `dns-records`, `rdap-domain`, `rdap-ip`, `reverse-dns`, `email-auth`: fast, no API key |
-| `discreet` | DNS, the registries (RDAP), threat lists compared locally, offline file analysis: **no lookup service receives the targets** (no crt.sh, GreyNoise, Shodan, abuse.ch or account platforms) |
+| `discreet` | DNS, the registries (RDAP), threat lists compared locally, offline file analysis: **no lookup service receives the targets** (no crt.sh, GreyNoise, Shodan, abuse.ch, OTX, VirusTotal or account platforms) |
 
 ```sh
 veltrix presets list
@@ -366,6 +367,8 @@ veltrix presets remove mail
 | `internetdb` | ip | passive | ip | Open ports, names, products (CPE), tags and reported vulnerabilities Shodan saw (`internetdb.*`), or `internetdb.no_data` |
 | `urlhaus` | threat | passive | ip, domain, url | Malware URLs reported to abuse.ch URLhaus on the host, or the URL itself (`urlhaus.malware_url`, status, threat, tags), other blocklists listing it (`urlhaus.blocklist`), files downloaded from a URL (`urlhaus.payload`), or `urlhaus.not_listed`. Needs `abusech_auth_key` |
 | `threatfox` | threat | passive | ip, domain, url | Indicators of compromise reported to abuse.ch ThreatFox (`threatfox.ioc`, with the malware family, threat type and reporter confidence), the families (`threatfox.malware`), or `threatfox.not_listed`. Needs `abusech_auth_key` |
+| `otx` | threat | passive | ip, domain, url | AlienVault OTX community reports citing the target (`otx.pulse`: name, link, TLP, adversary, tags; at most 50), the malware families and ATT&CK techniques they cite (`otx.malware`, `otx.attack`, the 25 most cited, with the number of pulses), whether OTX holds the indicator for benign (`otx.benign`), or `otx.not_listed`. Needs `otx_api_key` |
+| `virustotal` | threat | passive | ip, domain, url | Engine verdicts at VirusTotal's last analysis (`virustotal.detections`: malicious, suspicious, harmless, undetected, link to the page), each flagging engine (`virustotal.engine`), vendor categories (`virustotal.category`), community score (`virustotal.reputation`), or `virustotal.not_found`. Lookups only. Needs `virustotal_api_key` |
 | `username-presence` | people | passive | username | An account with this name on GitHub, GitLab, Hacker News, Keybase, Docker Hub, Codeberg, mastodon.social, Bluesky (bsky.social), Lichess and Chess.com (`account.found`: profile URL, name as written, creation date, type, closed or not indexed), or none (`account.not_found`); `account.unchecked` for a platform that did not answer clearly |
 | `identity-links` | social | passive | username | Links declared on the accounts of a username: GitHub website, X account and social accounts, Codeberg website, mastodon.social profile fields, Keybase proofs. `social.profile_link` for a profile on a known platform (lower-cased, as `username-presence` writes it), `social.link` for any other page, with how it was verified (`declared`, `rel=me`, `keybase proof`) and every platform declaring it; `social.no_link`, `social.unchecked` |
 | `web-tech` | technology | direct | domain | Status and title of the home page, technologies (`web.technology`), protective headers present or absent (`web.security_header`), cookie names and attributes (`web.cookie`), a redirect it did not follow (`web.redirect`) |
@@ -437,6 +440,22 @@ veltrix presets remove mail
   or a subdomain, the exact URL) are kept. Two targets reported for the same malware family give
   an inferred `shares_malware_family` relation, with confidence "low": a family is used by many
   unrelated operators.
+- **AlienVault OTX** needs a free key (`otx_api_key`, created in the OTX settings), sent in the
+  `X-OTX-API-KEY` header. A pulse is a report any OTX member can publish, of varying quality and
+  age: every pulse, family and technique has confidence "low". When OTX itself marks the
+  indicator as known or benign (a popular domain, a public resolver), its pulses are kept but
+  their families and techniques are not turned into findings, since such indicators are often
+  listed in bulk. OTX answers indicator lookups whatever the key: a wrong key is only detected by
+  `veltrix plugins check`, which asks the account page. Evidence keeps the pulse fields used, not
+  their authors or descriptions.
+- **VirusTotal** needs a key (`virustotal_api_key`), sent in the `x-apikey` header. Only lookups:
+  a URL VirusTotal never saw is reported as `virustotal.not_found`, never submitted (a submission
+  would share it with every VirusTotal user and make the scanners visit it). The free public API
+  allows 4 requests a minute and is for non-commercial use: requests to VirusTotal are spaced 15
+  seconds apart. One or two detections among many engines are often false positives, and a clean
+  result does not mean safe. Evidence keeps the verdicts, categories and flagging engines; the
+  WHOIS text and certificates are dropped.
+- A request carrying a key never follows a redirect, so the key cannot be sent to another host.
 - **Usernames** (`username-presence`) are looked up through each platform's own public JSON API,
   never by fetching profile pages, and only on the platforms whose rules allow the name (`john.doe`
   is not asked on GitHub, which forbids dots). The name is sent to these platforms. An account
@@ -992,8 +1011,8 @@ placeholders.
   matching, and an inferred relation only means two entities share one resource.
 - **crt.sh.** The public service is often overloaded and can fail for a while.
 - **Threats.** URLhaus and ThreatFox need your abuse.ch key: they were tested on synthetic answers
-  and, live, only up to the refusal of an invalid key. AlienVault OTX and VirusTotal are not
-  integrated. Lists are
+  and, live, only up to the refusal of an invalid key. The same holds for VirusTotal. OTX was
+  run live on public indicators (its lookups work with any key). Lists are
   matched on the exact address, network or host: a domain is not resolved to check its addresses
   (collect its `dns-records`, then add the addresses as targets). GreyNoise and InternetDB
   receive the address; they can be unavailable or rate-limited.
