@@ -56,6 +56,9 @@ OBSERVED: dict[str, tuple[str, str]] = {
     "document.application": ("made_with", "software"),
     "document.company": ("attributed_to", "organization"),
     "geo.coordinates": ("located_at", "place"),
+    "threat.listed": ("listed_in", "threat_list"),
+    "internetdb.hostname": ("hostname_seen", "domain"),
+    "internetdb.vuln": ("reported_vulnerability", "vulnerability"),
 }
 
 # observed relation shared by several entities -> (inferred relation, reason)

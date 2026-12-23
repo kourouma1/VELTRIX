@@ -35,6 +35,7 @@ class FakeHttp:
     pages: dict[str, tuple[int, Any]] = field(default_factory=dict)
     asked: list[str] = field(default_factory=list)
     web: dict[str, HttpResponse] = field(default_factory=dict)  # answers of get_page
+    feeds: dict[str, HttpResponse] = field(default_factory=dict)  # answers of get_feed
 
     def get_json(self, url: str, **_limits: object) -> HttpResponse:
         self.asked.append(url)
@@ -43,6 +44,12 @@ class FakeHttp:
         status, data = self.pages[url]
         body = json.dumps(data).encode() if data is not None else b"error page"
         return HttpResponse(url, status, data if status == 200 else None, body, "application/json")
+
+    def get_feed(self, url: str, **_limits: object) -> HttpResponse:
+        self.asked.append(url)
+        if url not in self.feeds:
+            raise NetworkError(f"unexpected URL {url}")
+        return self.feeds[url]
 
     def get_page(self, url: str, **_limits: object) -> HttpResponse:
         self.asked.append(url)

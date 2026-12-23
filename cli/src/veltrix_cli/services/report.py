@@ -49,7 +49,12 @@ class Report:
     format: ReportFormat
 
 
-def _limitations(methods: tuple[str, ...], files: bool = False, stamped: bool = False) -> list[str]:
+THREAT_TYPES = ("threat.", "greynoise.", "internetdb.")
+
+
+def _limitations(
+    methods: tuple[str, ...], files: bool = False, stamped: bool = False, threat: bool = False
+) -> list[str]:
     reach = (
         _(
             "Passive and direct collection: public sources were queried, and the targets received ordinary "
@@ -79,10 +84,22 @@ def _limitations(methods: tuple[str, ...], files: bool = False, stamped: bool = 
         if stamped
         else []
     )
+    reputation = (
+        [
+            _(
+                "Threat lists and reputation services describe what their maintainers saw, at the time given: a "
+                "listed address can be a Tor relay, a shared or compromised machine, or out of date, and an absent "
+                "one is not proven harmless. Reported vulnerabilities are inferred from banners, never tested."
+            )
+        ]
+        if threat
+        else []
+    )
     return [
         reach,
         *local,
         *attested,
+        *reputation,
         _("Each fact is true at its collection time; DNS, RDAP and certificate data change over time."),
         _("A source can be wrong, incomplete or out of date: verify an important fact with a second source."),
         _("Inferred relations are calculated from observed facts; they are leads to verify, not findings."),
@@ -144,7 +161,12 @@ def build(session: Session, ref: str, *, now: datetime | None = None, tsa_roots:
         "evidence": [e.as_dict() for e in proofs],
         "seals": [s.as_dict() for s in sealed],
         "timestamps": [s.as_dict() for s in stamps],
-        "limitations": _limitations(investigation.methods, any(p.kind == "file" for p in proofs), bool(stamps)),
+        "limitations": _limitations(
+            investigation.methods,
+            any(p.kind == "file" for p in proofs),
+            bool(stamps),
+            any(str(f["type"]).startswith(THREAT_TYPES) for facts in by_entity.values() for f in facts),
+        ),
     }
 
 

@@ -25,8 +25,9 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.8.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
-> sous-domaines vus dans les journaux de certificats). Si le périmètre l'autorise, elle identifie aussi les
+> La version 0.9.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
+> sous-domaines vus dans les journaux de certificats) et compare les cibles à des **listes publiques de menaces**
+> (Tor, Feodo Tracker, Spamhaus DROP, OpenPhish) sans les envoyer à leurs mainteneurs. Si le périmètre l'autorise, elle identifie aussi les
 > **technologies web** et lit le **certificat TLS** d'un site par une requête ordinaire. Elle conserve chaque réponse
 > brute comme **preuve** avec son empreinte SHA-256 et la **scelle** (manifeste signé, chaîné et, si vous le souhaitez, **horodaté par une autorité RFC 3161**), relie les entités entre elles, garde les **notes et hypothèses**
 > de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML. Elle analyse aussi, **hors ligne
@@ -72,7 +73,8 @@ menaces, technologies, géographie, relations et rapports.
 |---|---|
 | **Socle** | 🟢 Configuration et profils, secrets (trousseau système ou fichier), sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
 | **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthodes), liste, clôture, suppression. Méthode passive toujours autorisée, contact direct seulement avec `--allow-direct`. |
-| **Collecte passive** | 🟢 Six plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC). |
+| **Collecte passive** | 🟢 Neuf plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC), listes de menaces, GreyNoise et Shodan InternetDB. |
+| **Menaces** | 🟢 `threat-feeds` : listes publiques téléchargées entières et comparées **en local**, la cible n'est jamais envoyée (relais de sortie Tor, serveurs de commande Feodo Tracker d'abuse.ch, réseaux Spamhaus DROP, URL d'hameçonnage OpenPhish). Chaque liste est gardée une heure, vérifiée par son empreinte et conservée comme preuve à chaque collecte. `greynoise` (balayages d'internet vus par GreyNoise) et `internetdb` (ports, noms, produits et vulnérabilités signalées par Shodan) reçoivent l'adresse IP. Aucune clé d'API. Une inscription sur une liste est un fait sur la liste, pas un verdict sur le propriétaire ; une absence ne prouve rien. |
 | **Contact direct** | 🟢 Deux plugins, exécutés seulement si le périmètre l'autorise : `web-tech` (technologies web, en-têtes de sécurité présents ou absents, attributs des cookies, à partir d'une requête HTTPS sur la page d'accueil) et `tls-cert` (certificat du port 443 : noms, émetteur, validité, clé, confiance). Les valeurs des cookies ne sont jamais conservées. |
 | **Fichiers de l'analyste** | 🟢 `file add` : images (JPEG, PNG, TIFF, WebP, GIF) et documents (PDF, DOCX, XLSX, PPTX) de 50 Mo au plus, type vérifié sur le contenu, conservés comme preuves et scellés. Trois plugins locaux, sans aucun accès réseau, exécutés dans un processus séparé limité en mémoire, en temps et sans droit d'écriture : `image-meta` (appareil, logiciel, date, auteur, empreinte perceptuelle), `image-gps` (position GPS) et `document-meta` (auteur, logiciel, dates, société, pages, macros présentes ou non). Pas d'analyse antivirus. |
 | **Observations** | 🟢 Faits observés avec source, date, validité et niveau de confiance justifié ; historique des exécutions. |
@@ -85,7 +87,7 @@ menaces, technologies, géographie, relations et rapports.
 | **Journal d'audit** | 🟢 Investigations, collectes, collectes refusées, rapports, exports et vérifications de preuves, notes et hypothèses, sans jamais enregistrer la valeur des cibles ni le texte des notes. |
 | **Console et bannière** | 🟢 Console interactive façon msfconsole (`use INV-0001`, `collect`…), bannière ASCII aléatoire. |
 | **Langues** | 🟢 Aide, messages et erreurs en anglais et en français (`--lang fr`), y compris les erreurs de Typer. En JSON, les erreurs restent en anglais pour les scripts. |
-| **Autres modules** | ⚪ Personnes, réseaux sociaux, menaces : pas encore implémentés. |
+| **Autres modules** | ⚪ Personnes, réseaux sociaux : pas encore implémentés. |
 | **Mode connecté (API)** | ⚪ Pas commencé : la CLI fonctionne en local uniquement. |
 
 Légende : 🟢 opérationnel · 🟡 partiel ou en préversion · ⚪ pas commencé.
@@ -97,8 +99,8 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.8.0 · VELTRIX OSINT                                 ]
-+ -- --=[ 11 plugins · 9/12 modules disponibles                          ]
+       =[ veltrix v0.9.0 · VELTRIX OSINT                                 ]
++ -- --=[ 14 plugins · 10/12 modules disponibles                         ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
 
@@ -262,7 +264,8 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Secrets dans le trousseau système
 - [x] Images et documents de l'analyste : métadonnées, position GPS, analyse isolée hors ligne
 - [x] Horodatage certifié des scellés (RFC 3161), racines d'autorités épinglées
-- [ ] Module menaces : indicateurs et sources publiques de renseignement sur les menaces
+- [x] Module menaces : listes publiques comparées en local, réputation IP (GreyNoise, Shodan InternetDB)
+- [ ] Sources de menaces à clé d'API (URLhaus, ThreatFox, AlienVault OTX)
 - [ ] Modules personnes et réseaux sociaux
 - [ ] Mode connecté à l'API VELTRIX
 

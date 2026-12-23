@@ -1,6 +1,6 @@
 [project]
 name = "veltrix-osint-cli"
-version = "0.8.0"
+version = "0.9.0"
 description = "VELTRIX OSINT command-line interface: passive, authorized open-source intelligence."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -41,6 +41,9 @@ web-tech = "veltrix_cli.plugins.builtin.web_tech:WebTechPlugin"
 reverse-dns = "veltrix_cli.plugins.builtin.reverse_dns:ReverseDnsPlugin"
 rdap-ip = "veltrix_cli.plugins.builtin.rdap:RdapIpPlugin"
 email-auth = "veltrix_cli.plugins.builtin.email_auth:EmailAuthPlugin"
+threat-feeds = "veltrix_cli.plugins.builtin.threat_feeds:ThreatFeedsPlugin"
+greynoise = "veltrix_cli.plugins.builtin.greynoise:GreyNoisePlugin"
+internetdb = "veltrix_cli.plugins.builtin.internetdb:InternetDbPlugin"
 
 [dependency-groups]
 dev = [

@@ -12,6 +12,8 @@ Redirects are checked hop by hop by the HTTP client with the same rule.
 """
 
 import dataclasses
+from datetime import timedelta
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from veltrix_cli.domain.scope import Scope
@@ -50,6 +52,28 @@ class ScopedHttp:
         if not self._third_party(host):
             raise NetworkError(f"refused {host}: it is a target, and sources are queried through third parties")
         return self._inner.get_json(url, max_bytes=max_bytes, timeout=timeout, allow_host=self._third_party)
+
+    def get_feed(
+        self,
+        url: str,
+        *,
+        cache_dir: Path | None,
+        max_age: timedelta,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:  # a public list is a third-party source: same rule as get_json
+        host = _host(url)
+        if not self._third_party(host):
+            raise NetworkError(f"refused {host}: it is a target, and sources are queried through third parties")
+        return self._inner.get_feed(
+            url,
+            cache_dir=cache_dir,
+            max_age=max_age,
+            max_bytes=max_bytes,
+            timeout=timeout,
+            allow_host=self._third_party,
+        )
 
     def get_page(
         self,

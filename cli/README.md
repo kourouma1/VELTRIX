@@ -4,13 +4,17 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.8.0.** This version provides:
+**Status: version 0.9.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
 - the local audit trail;
-- **passive collection** with six built-in plugins (DNS, RDAP domain, Certificate Transparency
-  subdomains, reverse DNS, RDAP IP, email DNS configuration);
+- **passive collection** with nine built-in plugins (DNS, RDAP domain, Certificate Transparency
+  subdomains, reverse DNS, RDAP IP, email DNS configuration, threat lists, GreyNoise, Shodan
+  InternetDB);
+- **threat intelligence**: public threat lists (Tor exits, Feodo Tracker, Spamhaus DROP,
+  OpenPhish) compared **locally**, without sending the target, and two reputation services for
+  IP addresses (GreyNoise community, Shodan InternetDB), all without an API key;
 - **direct collection**, only when the scope authorizes it, with two plugins: web technologies
   and protective headers of a site, and its TLS certificate;
 - **files**: images and documents the analyst adds to an investigation, kept as evidence and
@@ -270,6 +274,9 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
 | `image-meta` | image | local | file (images) | Format, dimensions, camera, lens, software, date taken, author, copyright, description from EXIF; a perceptual hash (`image.dhash`) |
 | `image-gps` | geo | local | file (images) | GPS position written in the EXIF metadata (`geo.coordinates`, altitude, GPS date) |
 | `document-meta` | document | local | file (PDF, DOCX, XLSX, PPTX) | Format, pages, encryption, title, author, last modified by, software, dates, company, revision; Office macros present or not |
+| `threat-feeds` | threat | passive | ip, domain, url | Whether the target is on each public list (`threat.listed`, `threat.not_listed`), with what the list says (malware, network, phishing URLs); `threat.unchecked` for a list that could not be read |
+| `greynoise` | threat | passive | ip | Whether GreyNoise sensors saw the address scanning (`greynoise.noise`), its classification, its name, a common business service (`greynoise.riot`) |
+| `internetdb` | ip | passive | ip | Open ports, names, products (CPE), tags and reported vulnerabilities Shodan saw (`internetdb.*`), or `internetdb.no_data` |
 | `web-tech` | technology | direct | domain | Status and title of the home page, technologies (`web.technology`), protective headers present or absent (`web.security_header`), cookie names and attributes (`web.cookie`), a redirect it did not follow (`web.redirect`) |
 
 - **DNS** goes through the system resolver configuration. No mail server is contacted: there
@@ -303,6 +310,32 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
   this computer's certificate store ("medium": another store may decide differently). An
   untrusted certificate is still read, without trusting it, to record why it was rejected.
 
+- **Threat lists** (`threat-feeds`) are downloaded whole and searched on this computer: **the
+  target is never sent** to their maintainers. Each list is kept for an hour in the plugin's
+  private directory (Spamhaus asks not to download DROP more than once an hour) and checked by
+  its hash before reuse; a list read from that copy is stored as evidence again for each run,
+  with the time it was downloaded. The lists are:
+  - Tor exit relays, `https://check.torproject.org/torbulkexitlist` (IP);
+  - abuse.ch Feodo Tracker botnet C2, `https://feodotracker.abuse.ch/downloads/ipblocklist.json`
+    (IP, with the malware family and status);
+  - Spamhaus DROP, `https://www.spamhaus.org/drop/drop_v4.json` and `drop_v6.json` (IP inside a
+    listed network);
+  - OpenPhish community feed, `https://openphish.com/feed.txt` (domain: phishing URLs on it or
+    its subdomains; URL: exact match, then same host).
+
+  A listing is a fact about the list at its download time, with confidence "medium" and a reason
+  that says what it does **not** prove: a Tor exit carries anyone's traffic, a C2 server is often
+  a compromised or rented machine, DROP covers whole networks, phishing pages are often put on
+  compromised sites. Absence is recorded too (`threat.not_listed`), and proves nothing. Listings
+  are valid 24 hours: collect again for a later answer. Check the terms of each list before
+  commercial use.
+- **GreyNoise** and **Shodan InternetDB** are free services queried **with the address**: the
+  address is sent to them (disable the plugin with `veltrix plugins disable` when that is not
+  acceptable). GreyNoise's community API has a daily limit; its classification describes the
+  scanning its sensors saw, not the owner. InternetDB reports what Shodan's own scans found, at a
+  time it does not give: VELTRIX never connects to the address. Its vulnerabilities are inferred
+  from banners, never tested, with confidence "low". Names it gives become `hostname_seen`
+  relations, its vulnerabilities `reported_vulnerability` relations.
 - **Local plugins** read only files added with `veltrix file add`, and only those read files:
   they get no network client and no secret. See [Files](#files).
 
@@ -582,7 +615,10 @@ Plugins never open connections themselves. They receive guarded clients.
 - `https` only, on port 443, without credentials in the URL;
 - the host must resolve only to **public** addresses; each redirect is checked again, with 3
   redirects at most;
-- responses are limited to 2 MB and bounded by `network.timeout_seconds`;
+- responses are limited to 2 MB and bounded by `network.timeout_seconds` (a plugin may ask for
+  more for a known large source, 20 MB at most);
+- public lists can be kept in the plugin's private directory for a while (a day at most), checked
+  by hash before reuse;
 - at least one second between two requests to the same host;
 - proxy settings from the environment are ignored;
 - the User-Agent is `network.user_agent`.
@@ -777,7 +813,8 @@ placeholders.
 ## Limitations of this version
 
 - **Collection coverage.** Domains, IPs and email addresses, plus image and document files added
-  by the analyst. There are no modules yet for people, social networks or threats.
+  by the analyst, threat lists and IP reputation. There are no modules yet for people or social
+  networks.
 - **Files.** They are **not scanned for malware**: open the originals with care. The parsers are
   isolated by a separate process and resource limits, not by a sandbox: they run as your user
   and the system does not block their network access. Only metadata is read: no text, OCR, face
@@ -792,6 +829,11 @@ placeholders.
 - **Correlation.** Entities are matched by their exact normalized value. There is no fuzzy
   matching, and an inferred relation only means two entities share one resource.
 - **crt.sh.** The public service is often overloaded and can fail for a while.
+- **Threats.** Only free sources without a key are used: URLhaus and ThreatFox (abuse.ch) now
+  require a key and are not integrated yet; neither are AlienVault OTX or VirusTotal. Lists are
+  matched on the exact address, network or host: a domain is not resolved to check its addresses
+  (collect its `dns-records`, then add the addresses as targets). GreyNoise and InternetDB
+  receive the address; they can be unavailable or rate-limited.
 - **Evidence.** DNS answers are kept in a text form, not as raw DNS packets. A response cut by
   the per-run limits is not kept.
 - **Secrets.** In the keyring they are as safe as the keyring itself (it is unlocked with your

@@ -18,7 +18,7 @@ import re
 import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import select
@@ -102,6 +102,38 @@ class RecordingHttp:
                 original_sha256=_sha256(response.body),
                 redacted=stored != response.body,
                 retrieved_at=datetime.now(UTC),
+            )
+        )
+        return response
+
+    def get_feed(
+        self,
+        url: str,
+        *,
+        cache_dir: Path | None,
+        max_age: timedelta,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:
+        """A list read from the private copy is kept too: each run holds the list it was compared with.
+
+        Its retrieval time is the time the source sent it, not the time of this run.
+        """
+        response = self._inner.get_feed(
+            url, cache_dir=cache_dir, max_age=max_age, max_bytes=max_bytes, timeout=timeout, allow_host=allow_host
+        )
+        stored = self._redact(response.url, response.body)
+        self._recorder.add(
+            RawResponse(
+                kind="http",
+                locator=clean_text(url, limit=2048),
+                status=response.status,
+                media_type=response.media_type,
+                body=stored,
+                original_sha256=_sha256(response.body),
+                redacted=stored != response.body,
+                retrieved_at=response.fetched_at or datetime.now(UTC),
             )
         )
         return response

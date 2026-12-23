@@ -87,7 +87,8 @@ def test_builtin_plugins_provide_their_modules(run_json) -> None:  # type: ignor
     assert available == {
         "domain": ["ct-subdomains", "dns-records", "rdap-domain", "tls-cert"],
         "email": ["email-auth"],
-        "ip": ["rdap-ip", "reverse-dns"],
+        "ip": ["internetdb", "rdap-ip", "reverse-dns"],
+        "threat": ["greynoise", "threat-feeds"],
         "image": ["image-meta"],
         "document": ["document-meta"],
         "geo": ["image-gps"],

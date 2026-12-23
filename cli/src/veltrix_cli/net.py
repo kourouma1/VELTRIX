@@ -5,15 +5,23 @@ for plugins allowed to contact a target directly, a `SafeTlsClient`.
 The HTTP client only reaches HTTPS URLs on public addresses, re-checks every redirect, bounds
 the time and size of each response, and spaces requests to the same host. The TLS client only
 opens a handshake on port 443 of a public address, reads the certificate and closes.
+Public lists (threat feeds) are fetched through `get_feed`, which keeps a private copy for a
+while: sources such as Spamhaus ask not to be downloaded more than once an hour.
 """
 
+import hashlib
 import ipaddress
+import json
+import os
 import socket
 import ssl
+import tempfile
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urljoin, urlsplit
 
@@ -31,6 +39,8 @@ MAX_REDIRECTS = 3
 MAX_HEADERS = 100
 JSON_ACCEPT = "application/rdap+json, application/json"
 PAGE_ACCEPT = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"
+FEED_ACCEPT = "text/plain, application/json;q=0.9, */*;q=0.5"
+MAX_FEED_AGE = timedelta(hours=24)  # no plugin may reuse a copy older than this
 REDIRECT_CODES = {301, 302, 303, 307, 308}
 
 Resolve = Callable[[str], list[str]]
@@ -77,6 +87,8 @@ class HttpResponse:
     body: bytes = b""  # raw bytes received, kept as evidence
     media_type: str | None = None
     headers: tuple[tuple[str, str], ...] = ()  # response headers, in order, names in lower case
+    fetched_at: datetime | None = None  # when the source sent it (feeds: possibly an earlier run)
+    cached: bool = False  # True when a feed comes from the private copy of an earlier download
 
 
 class HttpClient(Protocol):
@@ -95,6 +107,17 @@ class HttpClient(Protocol):
         self,
         url: str,
         *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse: ...
+
+    def get_feed(
+        self,
+        url: str,
+        *,
+        cache_dir: Path | None,
+        max_age: timedelta,
         max_bytes: int | None = None,
         timeout: float | None = None,
         allow_host: AllowHost | None = None,
@@ -185,6 +208,39 @@ class SafeHttpClient:
         """
         return self._fetch(url, PAGE_ACCEPT, max_bytes, timeout, allow_host)
 
+    def get_feed(
+        self,
+        url: str,
+        *,
+        cache_dir: Path | None,
+        max_age: timedelta,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:
+        """GET a public list (a threat feed), reusing the private copy of an earlier download.
+
+        A copy younger than `max_age` (at most a day) is returned with `cached=True` and the time it
+        was downloaded; its hash is checked first, and a modified or unreadable copy is downloaded
+        again. Only a 200 answer is kept. Nothing is parsed here: `data` stays None.
+        """
+        age = min(max_age, MAX_FEED_AGE)
+        if cache_dir is not None and (copy := _cached_feed(cache_dir, url, age)) is not None:
+            return copy
+        response = self._fetch(url, FEED_ACCEPT, max_bytes, timeout, allow_host)
+        fetched = HttpResponse(
+            response.url,
+            response.status,
+            None,
+            response.body,
+            response.media_type,
+            response.headers,
+            fetched_at=datetime.now(UTC),
+        )
+        if cache_dir is not None and fetched.status == 200:
+            _keep_feed(cache_dir, url, fetched)
+        return fetched
+
     def post(self, url: str, body: bytes, *, content_type: str, accept: str, max_bytes: int = 100_000) -> HttpResponse:
         """POST a small body to a public HTTPS service (a timestamp authority, for example).
 
@@ -248,6 +304,67 @@ class SafeHttpClient:
                 raise NetworkError(f"response larger than {limit} bytes refused")
             chunks.append(chunk)
         return b"".join(chunks)
+
+
+def _feed_paths(cache_dir: Path, url: str) -> tuple[Path, Path]:
+    name = hashlib.sha256(url.encode()).hexdigest()  # never a name taken from the URL itself
+    return cache_dir / f"{name}.feed", cache_dir / f"{name}.json"
+
+
+def _cached_feed(cache_dir: Path, url: str, max_age: timedelta) -> HttpResponse | None:
+    body_path, meta_path = _feed_paths(cache_dir, url)
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        body = body_path.read_bytes()
+        fetched = datetime.fromisoformat(meta["fetched_at"])
+        if meta["url"] != url or hashlib.sha256(body).hexdigest() != meta["sha256"] or fetched.tzinfo is None:
+            return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not timedelta(0) <= datetime.now(UTC) - fetched < max_age:
+        return None
+    media_type = meta.get("media_type")
+    final = meta.get("final_url")
+    return HttpResponse(
+        final if isinstance(final, str) else url,
+        200,
+        None,
+        body,
+        media_type if isinstance(media_type, str) else None,
+        fetched_at=fetched,
+        cached=True,
+    )
+
+
+def _keep_feed(cache_dir: Path, url: str, response: HttpResponse) -> None:
+    """Write the copy and its description, readable by the owner only. A failure only costs a download."""
+    body_path, meta_path = _feed_paths(cache_dir, url)
+    meta = {
+        "url": url,
+        "final_url": response.url,
+        "media_type": response.media_type,
+        "sha256": hashlib.sha256(response.body).hexdigest(),
+        "fetched_at": (response.fetched_at or datetime.now(UTC)).isoformat(),
+    }
+    try:
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_dir.chmod(0o700)
+        _write_private(body_path, response.body)
+        _write_private(meta_path, json.dumps(meta).encode())
+    except OSError:
+        return
+
+
+def _write_private(path: Path, content: bytes) -> None:
+    descriptor, temporary = tempfile.mkstemp(dir=path.parent, prefix=".tmp-")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
+        Path(temporary).chmod(0o600)
+        Path(temporary).replace(path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
 
 
 def _headers(response: httpx.Response) -> tuple[tuple[str, str], ...]:
