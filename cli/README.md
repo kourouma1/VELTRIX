@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.11.0.** This version provides:
+**Status: version 0.12.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
@@ -18,6 +18,9 @@ API server and no database server.
   abuse.ch key, **URLhaus** and **ThreatFox** reports;
 - **people intelligence**: public accounts carrying a username on ten platforms, through their
   public APIs, with data minimization (no names, biographies, avatars or locations kept);
+- **social intelligence**: the links an account holder declares on GitHub, Codeberg,
+  mastodon.social and Keybase, and those the platform verified (Mastodon rel=me, Keybase proofs),
+  without collecting any post;
 - **direct collection**, only when the scope authorizes it, with two plugins: web technologies
   and protective headers of a site, and its TLS certificate;
 - **files**: images and documents the analyst adds to an investigation, kept as evidence and
@@ -283,6 +286,7 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
 | `urlhaus` | threat | passive | ip, domain, url | Malware URLs reported to abuse.ch URLhaus on the host, or the URL itself (`urlhaus.malware_url`, status, threat, tags), other blocklists listing it (`urlhaus.blocklist`), files downloaded from a URL (`urlhaus.payload`), or `urlhaus.not_listed`. Needs `abusech_auth_key` |
 | `threatfox` | threat | passive | ip, domain, url | Indicators of compromise reported to abuse.ch ThreatFox (`threatfox.ioc`, with the malware family, threat type and reporter confidence), the families (`threatfox.malware`), or `threatfox.not_listed`. Needs `abusech_auth_key` |
 | `username-presence` | people | passive | username | An account with this name on GitHub, GitLab, Hacker News, Keybase, Docker Hub, Codeberg, mastodon.social, Bluesky (bsky.social), Lichess and Chess.com (`account.found`: profile URL, name as written, creation date, type, closed or not indexed), or none (`account.not_found`); `account.unchecked` for a platform that did not answer clearly |
+| `identity-links` | social | passive | username | Links declared on the accounts of a username: GitHub website, X account and social accounts, Codeberg website, mastodon.social profile fields, Keybase proofs. `social.profile_link` for a profile on a known platform (lower-cased, as `username-presence` writes it), `social.link` for any other page, with how it was verified (`declared`, `rel=me`, `keybase proof`) and every platform declaring it; `social.no_link`, `social.unchecked` |
 | `web-tech` | technology | direct | domain | Status and title of the home page, technologies (`web.technology`), protective headers present or absent (`web.security_header`), cookie names and attributes (`web.cookie`), a redirect it did not follow (`web.redirect`) |
 
 - **DNS** goes through the system resolver configuration. No mail server is contacted: there
@@ -364,6 +368,20 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
   kept), and an answer from an unexpected host is not stored. A Mastodon account that asks not to
   be indexed is marked so. Results are valid 7 days. A username target must be in the scope of an
   investigation, like any target: look up people only within an authorized, documented purpose.
+- **Declared links** (`identity-links`) come from the same public JSON APIs. **No post is ever
+  collected**: reading what a person publishes would move from identity correlation to
+  surveillance. A **declared** link is the holder's own statement, with confidence "medium". A
+  **verified** one has confidence "high": Mastodon checked that the linked page links back
+  (rel=me), or Keybase holds a valid signed proof (stale proofs are left out). Either way it shows
+  that one holder controlled both ends at that time, never who the holder is. A link declared on
+  several platforms is one observation, which keeps the strongest verification and lists every
+  platform. Pages of the platforms themselves (`github.com/about`, `x.com/intent`…) are not taken
+  for accounts. Only http(s) links are kept: a Mastodon field without a link (pronouns, a place)
+  is dropped, from the observations and from the stored evidence, which keeps the link fields
+  only.
+- **Leads between usernames.** When an account of one username links to a profile that another
+  username holds, an inferred `links_to_account_of` relation is drawn (confidence "low"); two
+  usernames linking to the same page give `shares_declared_link`. Both are leads to verify.
 - **Local plugins** read only files added with `veltrix file add`, and only those read files:
   they get no network client and no secret. See [Files](#files).
 
@@ -845,8 +863,8 @@ placeholders.
 ## Limitations of this version
 
 - **Collection coverage.** Domains, IPs and email addresses, plus image and document files added
-  by the analyst, threat lists, IP reputation and usernames. There is no social module yet (public
-  posts), and the people module only checks a username on ten platforms: no search by real name,
+  by the analyst, threat lists, IP reputation, usernames and their declared links. Posts are not
+  collected, by design. The people module only checks a username on ten platforms: no search by real name,
   no e-mail to account lookup, no custom Mastodon instances or Bluesky domains. Reddit refuses
   automated clients and is not covered.
 - **Files.** They are **not scanned for malware**: open the originals with care. The parsers are

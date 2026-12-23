@@ -90,6 +90,7 @@ def test_builtin_plugins_provide_their_modules(run_json) -> None:  # type: ignor
         "ip": ["internetdb", "rdap-ip", "reverse-dns"],
         "threat": ["greynoise", "threat-feeds", "threatfox", "urlhaus"],
         "people": ["username-presence"],
+        "social": ["identity-links"],
         "image": ["image-meta"],
         "document": ["document-meta"],
         "geo": ["image-gps"],

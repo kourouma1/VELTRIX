@@ -62,6 +62,8 @@ OBSERVED: dict[str, tuple[str, str]] = {
     "threatfox.malware": ("reported_for_malware", "malware"),
     "urlhaus.malware_url": ("serves_reported_malware_url", "url"),
     "account.found": ("has_account", "profile"),
+    "social.profile_link": ("links_to_profile", "profile"),
+    "social.link": ("links_to", "url"),
 }
 
 # observed relation shared by several entities -> (inferred relation, reason)
@@ -110,6 +112,11 @@ INFERRED: dict[str, tuple[str, str]] = {
         "shares_malware_family",
         "Both are reported to ThreatFox for the same malware family. A family is used by many unrelated "
         "operators, and reports can be wrong: this does not prove a common operator.",
+    ),
+    "links_to": (
+        "shares_declared_link",
+        "The accounts of both link to the same page. Colleagues, members of an organization and fans link to the "
+        "same sites: this does not prove the same holder.",
     ),
     "in_network": (
         "shares_network",
@@ -183,6 +190,8 @@ def _related(kind: str, value: str) -> str | None:
         # MX values are "<preference> <host>"
         parts = value.split()
         return _host(parts[-1]) if parts else None
+    if kind == "profile":  # these platforms ignore the case of names: GitHub/Mozilla is github/mozilla
+        return " ".join(value.split())[:300].lower() or None
     return " ".join(value.split())[:200] or None
 
 
@@ -255,6 +264,39 @@ def correlate(session: Session, ref: str) -> Graph:
     return graph
 
 
+LINKED_REASON = (
+    "An account of one links to a profile found for the other username. The link may be verified "
+    "(see the observation) or only declared, and profiles change hands: this is a lead that both may "
+    "have the same holder, not proof."
+)
+
+
+def _linked_accounts(graph: Graph) -> list[Relation]:
+    """A username whose account links to a profile that another username holds."""
+    holders: dict[str, list[Relation]] = defaultdict(list)
+    for link in graph.observed():
+        if link.relation == "has_account":
+            holders[link.target].append(link)
+    found = []
+    for link in graph.observed():
+        if link.relation != "links_to_profile":
+            continue
+        for holder in holders.get(link.target, []):
+            if holder.source != link.source:
+                found.append(
+                    Relation(
+                        link.source,
+                        "links_to_account_of",
+                        holder.source,
+                        "inferred",
+                        INFERRED_CONFIDENCE,
+                        f"{LINKED_REASON} Linked: {link.target}.",
+                        link.evidence + holder.evidence,
+                    )
+                )
+    return found
+
+
 def _infer(graph: Graph) -> None:
     members: dict[tuple[str, str], list[Relation]] = defaultdict(list)
     for link in graph.observed():
@@ -277,6 +319,7 @@ def _infer(graph: Graph) -> None:
                     left.evidence + right.evidence,
                 )
             )
+    inferred += _linked_accounts(graph)
     graph.truncated = len(inferred) > MAX_INFERRED
     graph.relations.extend(inferred[:MAX_INFERRED])
 

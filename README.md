@@ -25,11 +25,12 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.11.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
+> La version 0.12.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats) et compare les cibles à des **listes publiques de menaces**
 > (Tor, Feodo Tracker, Spamhaus DROP, OpenPhish) sans les envoyer à leurs mainteneurs, et interroge URLhaus et
 > ThreatFox (abuse.ch) avec votre clé gratuite. Elle cherche aussi les **comptes publics** portant un pseudonyme sur dix
-> plateformes, sans garder de données personnelles inutiles. Si le périmètre l'autorise, elle identifie aussi les
+> plateformes, sans garder de données personnelles inutiles, et les **liens déclarés ou vérifiés** sur ces comptes (sans
+> jamais collecter de publications). Si le périmètre l'autorise, elle identifie aussi les
 > **technologies web** et lit le **certificat TLS** d'un site par une requête ordinaire. Elle conserve chaque réponse
 > brute comme **preuve** avec son empreinte SHA-256 et la **scelle** (manifeste signé, chaîné et, si vous le souhaitez, **horodaté par une autorité RFC 3161**), relie les entités entre elles, garde les **notes et hypothèses**
 > de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML. Elle analyse aussi, **hors ligne
@@ -75,7 +76,7 @@ menaces, technologies, géographie, relations et rapports.
 |---|---|
 | **Socle** | 🟢 Configuration et profils, secrets (trousseau système ou fichier), sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
 | **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthodes), liste, clôture, suppression. Méthode passive toujours autorisée, contact direct seulement avec `--allow-direct`. |
-| **Collecte passive** | 🟢 Douze plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC), listes de menaces, GreyNoise, Shodan InternetDB, URLhaus, ThreatFox et pseudonymes. |
+| **Collecte passive** | 🟢 Treize plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC), listes de menaces, GreyNoise, Shodan InternetDB, URLhaus, ThreatFox, pseudonymes et liens déclarés. |
 | **Menaces** | 🟢 `threat-feeds` : listes publiques téléchargées entières et comparées **en local**, la cible n'est jamais envoyée (relais de sortie Tor, serveurs de commande Feodo Tracker d'abuse.ch, réseaux Spamhaus DROP, URL d'hameçonnage OpenPhish). Chaque liste est gardée une heure, vérifiée par son empreinte et conservée comme preuve à chaque collecte. `greynoise` (balayages d'internet vus par GreyNoise) et `internetdb` (ports, noms, produits et vulnérabilités signalées par Shodan) reçoivent l'adresse IP. Aucune clé d'API pour ces trois plugins. Avec une clé abuse.ch gratuite (`veltrix config secret set abusech_auth_key`), `urlhaus` (URL de diffusion de malwares sur un hôte, fichiers téléchargés) et `threatfox` (indicateurs de compromission, famille de malware, confiance du rapporteur) ; la clé part uniquement dans un en-tête et n'est jamais conservée. Sans clé, ces deux plugins sont sautés et la collecte le dit. Une inscription sur une liste est un fait sur la liste, pas un verdict sur le propriétaire ; une absence ne prouve rien. |
 | **Contact direct** | 🟢 Deux plugins, exécutés seulement si le périmètre l'autorise : `web-tech` (technologies web, en-têtes de sécurité présents ou absents, attributs des cookies, à partir d'une requête HTTPS sur la page d'accueil) et `tls-cert` (certificat du port 443 : noms, émetteur, validité, clé, confiance). Les valeurs des cookies ne sont jamais conservées. |
 | **Fichiers de l'analyste** | 🟢 `file add` : images (JPEG, PNG, TIFF, WebP, GIF) et documents (PDF, DOCX, XLSX, PPTX) de 50 Mo au plus, type vérifié sur le contenu, conservés comme preuves et scellés. Trois plugins locaux, sans aucun accès réseau, exécutés dans un processus séparé limité en mémoire, en temps et sans droit d'écriture : `image-meta` (appareil, logiciel, date, auteur, empreinte perceptuelle), `image-gps` (position GPS) et `document-meta` (auteur, logiciel, dates, société, pages, macros présentes ou non). Pas d'analyse antivirus. |
@@ -90,7 +91,7 @@ menaces, technologies, géographie, relations et rapports.
 | **Console et bannière** | 🟢 Console interactive façon msfconsole (`use INV-0001`, `collect`…), bannière ASCII aléatoire. |
 | **Langues** | 🟢 Aide, messages et erreurs en anglais et en français (`--lang fr`), y compris les erreurs de Typer. En JSON, les erreurs restent en anglais pour les scripts. |
 | **Personnes** | 🟢 `username-presence` : comptes publics portant un pseudonyme sur GitHub, GitLab, Hacker News, Keybase, Docker Hub, Codeberg, mastodon.social, Bluesky, Lichess et Chess.com, par leurs API publiques officielles (jamais par lecture des pages de profil). Seuls l'adresse du profil, le nom, la date de création et le type sont gardés, y compris dans les preuves, réduites avant stockage. Un compte trouvé n'identifie personne : homonymes, comptes renommés ou usurpés. |
-| **Autres modules** | ⚪ Réseaux sociaux (publications publiques) : pas encore implémenté. |
+| **Réseaux sociaux** | 🟢 `identity-links` : liens que le titulaire d'un compte déclare (site et comptes sociaux sur GitHub et Codeberg, champs Mastodon) et liens vérifiés par la plateforme (rel=me de Mastodon, preuves signées Keybase). Un lien déclaré sur plusieurs plateformes ne compte qu'une fois, avec sa vérification la plus forte. Quand le compte d'un pseudonyme pointe vers un profil détenu par un autre pseudonyme, une piste `links_to_account_of` est proposée (confiance faible). **Aucune publication n'est collectée**, par choix : ce serait de la surveillance. |
 | **Mode connecté (API)** | ⚪ Pas commencé : la CLI fonctionne en local uniquement. |
 
 Légende : 🟢 opérationnel · 🟡 partiel ou en préversion · ⚪ pas commencé.
@@ -102,8 +103,8 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.11.0 · VELTRIX OSINT                                ]
-+ -- --=[ 17 plugins · 11/12 modules disponibles                         ]
+       =[ veltrix v0.12.0 · VELTRIX OSINT                                ]
++ -- --=[ 18 plugins · 12/12 modules disponibles                         ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
 
@@ -291,7 +292,7 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Sources de menaces à clé d'API : URLhaus et ThreatFox (abuse.ch)
 - [ ] Autres sources à clé (AlienVault OTX, VirusTotal)
 - [x] Module personnes : présence d'un pseudonyme sur dix plateformes, avec minimisation des données
-- [ ] Module réseaux sociaux
+- [x] Module réseaux sociaux : liens déclarés et vérifiés, sans collecte de publications
 - [ ] Mode connecté à l'API VELTRIX
 
 ## Contribuer

@@ -51,6 +51,7 @@ class Report:
 
 THREAT_TYPES = ("threat.", "greynoise.", "internetdb.", "urlhaus.", "threatfox.")
 PEOPLE_TYPES = ("account.",)
+SOCIAL_TYPES = ("social.",)
 
 
 def _limitations(
@@ -59,6 +60,7 @@ def _limitations(
     stamped: bool = False,
     threat: bool = False,
     people: bool = False,
+    social: bool = False,
 ) -> list[str]:
     reach = (
         _(
@@ -111,12 +113,24 @@ def _limitations(
         if people
         else []
     )
+    links = (
+        [
+            _(
+                "Links found on accounts are what their holders declared, or what a platform verified (Mastodon "
+                "rel=me, Keybase proofs) at a given time. A verified link shows one holder controlled both ends "
+                "then, never who that holder is. No posts were collected."
+            )
+        ]
+        if social
+        else []
+    )
     return [
         reach,
         *local,
         *attested,
         *reputation,
         *accounts,
+        *links,
         _("Each fact is true at its collection time; DNS, RDAP and certificate data change over time."),
         _("A source can be wrong, incomplete or out of date: verify an important fact with a second source."),
         _("Inferred relations are calculated from observed facts; they are leads to verify, not findings."),
@@ -184,6 +198,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None, tsa_roots:
             bool(stamps),
             any(str(f["type"]).startswith(THREAT_TYPES) for facts in by_entity.values() for f in facts),
             any(str(f["type"]).startswith(PEOPLE_TYPES) for facts in by_entity.values() for f in facts),
+            any(str(f["type"]).startswith(SOCIAL_TYPES) for facts in by_entity.values() for f in facts),
         ),
     }
 
