@@ -61,6 +61,7 @@ OBSERVED: dict[str, tuple[str, str]] = {
     "internetdb.vuln": ("reported_vulnerability", "vulnerability"),
     "threatfox.malware": ("reported_for_malware", "malware"),
     "urlhaus.malware_url": ("serves_reported_malware_url", "url"),
+    "account.found": ("has_account", "profile"),
 }
 
 # observed relation shared by several entities -> (inferred relation, reason)

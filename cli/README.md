@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.10.0.** This version provides:
+**Status: version 0.11.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
@@ -16,6 +16,8 @@ API server and no database server.
   OpenPhish) compared **locally**, without sending the target, and two reputation services for
   IP addresses (GreyNoise community, Shodan InternetDB), all without an API key; with a free
   abuse.ch key, **URLhaus** and **ThreatFox** reports;
+- **people intelligence**: public accounts carrying a username on ten platforms, through their
+  public APIs, with data minimization (no names, biographies, avatars or locations kept);
 - **direct collection**, only when the scope authorizes it, with two plugins: web technologies
   and protective headers of a site, and its TLS certificate;
 - **files**: images and documents the analyst adds to an investigation, kept as evidence and
@@ -280,6 +282,7 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
 | `internetdb` | ip | passive | ip | Open ports, names, products (CPE), tags and reported vulnerabilities Shodan saw (`internetdb.*`), or `internetdb.no_data` |
 | `urlhaus` | threat | passive | ip, domain, url | Malware URLs reported to abuse.ch URLhaus on the host, or the URL itself (`urlhaus.malware_url`, status, threat, tags), other blocklists listing it (`urlhaus.blocklist`), files downloaded from a URL (`urlhaus.payload`), or `urlhaus.not_listed`. Needs `abusech_auth_key` |
 | `threatfox` | threat | passive | ip, domain, url | Indicators of compromise reported to abuse.ch ThreatFox (`threatfox.ioc`, with the malware family, threat type and reporter confidence), the families (`threatfox.malware`), or `threatfox.not_listed`. Needs `abusech_auth_key` |
+| `username-presence` | people | passive | username | An account with this name on GitHub, GitLab, Hacker News, Keybase, Docker Hub, Codeberg, mastodon.social, Bluesky (bsky.social), Lichess and Chess.com (`account.found`: profile URL, name as written, creation date, type, closed or not indexed), or none (`account.not_found`); `account.unchecked` for a platform that did not answer clearly |
 | `web-tech` | technology | direct | domain | Status and title of the home page, technologies (`web.technology`), protective headers present or absent (`web.security_header`), cookie names and attributes (`web.cookie`), a redirect it did not follow (`web.redirect`) |
 
 - **DNS** goes through the system resolver configuration. No mail server is contacted: there
@@ -349,6 +352,18 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
   or a subdomain, the exact URL) are kept. Two targets reported for the same malware family give
   an inferred `shares_malware_family` relation, with confidence "low": a family is used by many
   unrelated operators.
+- **Usernames** (`username-presence`) are looked up through each platform's own public JSON API,
+  never by fetching profile pages, and only on the platforms whose rules allow the name (`john.doe`
+  is not asked on GitHub, which forbids dots). The name is sent to these platforms. An account
+  found is an observed fact about the platform, with confidence "medium" and a reason saying what
+  it does **not** prove: unrelated people share usernames, accounts are renamed or impersonated.
+  No inferred relation is drawn between accounts: they share the name by construction. **Data
+  minimization**: only the profile URL, the name as written, the creation date and the type are
+  kept; the stored evidence is reduced to these fields (names, biographies, avatars, locations,
+  e-mail addresses and follower counts are removed before storage, the hash of the original is
+  kept), and an answer from an unexpected host is not stored. A Mastodon account that asks not to
+  be indexed is marked so. Results are valid 7 days. A username target must be in the scope of an
+  investigation, like any target: look up people only within an authorized, documented purpose.
 - **Local plugins** read only files added with `veltrix file add`, and only those read files:
   they get no network client and no secret. See [Files](#files).
 
@@ -830,8 +845,10 @@ placeholders.
 ## Limitations of this version
 
 - **Collection coverage.** Domains, IPs and email addresses, plus image and document files added
-  by the analyst, threat lists and IP reputation. There are no modules yet for people or social
-  networks.
+  by the analyst, threat lists, IP reputation and usernames. There is no social module yet (public
+  posts), and the people module only checks a username on ten platforms: no search by real name,
+  no e-mail to account lookup, no custom Mastodon instances or Bluesky domains. Reddit refuses
+  automated clients and is not covered.
 - **Files.** They are **not scanned for malware**: open the originals with care. The parsers are
   isolated by a separate process and resource limits, not by a sandbox: they run as your user
   and the system does not block their network access. Only metadata is read: no text, OCR, face

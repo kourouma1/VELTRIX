@@ -1,6 +1,6 @@
 [project]
 name = "veltrix-osint-cli"
-version = "0.10.0"
+version = "0.11.0"
 description = "VELTRIX OSINT command-line interface: passive, authorized open-source intelligence."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -46,6 +46,7 @@ greynoise = "veltrix_cli.plugins.builtin.greynoise:GreyNoisePlugin"
 internetdb = "veltrix_cli.plugins.builtin.internetdb:InternetDbPlugin"
 urlhaus = "veltrix_cli.plugins.builtin.urlhaus:UrlhausPlugin"
 threatfox = "veltrix_cli.plugins.builtin.threatfox:ThreatFoxPlugin"
+username-presence = "veltrix_cli.plugins.builtin.accounts:UsernamePresencePlugin"
 
 [dependency-groups]
 dev = [

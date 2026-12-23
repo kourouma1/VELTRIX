@@ -49,11 +49,16 @@ class Report:
     format: ReportFormat
 
 
-THREAT_TYPES = ("threat.", "greynoise.", "internetdb.")
+THREAT_TYPES = ("threat.", "greynoise.", "internetdb.", "urlhaus.", "threatfox.")
+PEOPLE_TYPES = ("account.",)
 
 
 def _limitations(
-    methods: tuple[str, ...], files: bool = False, stamped: bool = False, threat: bool = False
+    methods: tuple[str, ...],
+    files: bool = False,
+    stamped: bool = False,
+    threat: bool = False,
+    people: bool = False,
 ) -> list[str]:
     reach = (
         _(
@@ -95,11 +100,23 @@ def _limitations(
         if threat
         else []
     )
+    accounts = (
+        [
+            _(
+                "Accounts found for a username show that an account with that name exists on a platform, not who "
+                "holds it: unrelated people share usernames, and accounts are renamed or impersonated. Only the "
+                "profile address, the name, the creation date and the type were kept."
+            )
+        ]
+        if people
+        else []
+    )
     return [
         reach,
         *local,
         *attested,
         *reputation,
+        *accounts,
         _("Each fact is true at its collection time; DNS, RDAP and certificate data change over time."),
         _("A source can be wrong, incomplete or out of date: verify an important fact with a second source."),
         _("Inferred relations are calculated from observed facts; they are leads to verify, not findings."),
@@ -166,6 +183,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None, tsa_roots:
             any(p.kind == "file" for p in proofs),
             bool(stamps),
             any(str(f["type"]).startswith(THREAT_TYPES) for facts in by_entity.values() for f in facts),
+            any(str(f["type"]).startswith(PEOPLE_TYPES) for facts in by_entity.values() for f in facts),
         ),
     }
 
