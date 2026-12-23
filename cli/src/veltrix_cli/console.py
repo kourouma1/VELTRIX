@@ -129,7 +129,7 @@ def handle(
         _use(words, select, console)
         return True
     if head in {"help", "?"} and len(words) > 1:
-        run([*words[1:], "--help"])
+        run(["help", *words[1:]])
         return True
     simple: dict[str, Callable[[], object]] = {
         "help": lambda: builtins_help(console, catalogue),

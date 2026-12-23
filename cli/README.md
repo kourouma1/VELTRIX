@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.14.0.** This version provides:
+**Status: version 0.15.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
@@ -36,7 +36,10 @@ API server and no database server.
 - **reports** in JSON, Markdown and HTML, built from the stored data, and a **STIX 2.1 export**
   with a TLP marking, for MISP, OpenCTI and other threat intelligence platforms;
 - an interactive console with a start-up banner;
-- help, messages and errors in English and French.
+- help, messages and errors in English and French, and a **detailed help** of each command
+  with examples (`veltrix help collect`);
+- **filters** on every list (`--since`, `--search`, `--min-confidence`, `--plugin`…) and a
+  **CSV output** for spreadsheets.
 
 See [Limitations](#limitations-of-this-version).
 
@@ -135,20 +138,37 @@ Errors are translated too, including the usage errors Typer prints itself ("No s
   "crt.sh answered HTTP 502");
 - an unusual Typer error whose wording is not in the translation table.
 
+## Help
+
+```sh
+veltrix help                      # every command
+veltrix help collect              # what collect is for, its options, examples, points to know
+veltrix help evidence seal        # a sub-command
+veltrix --json help report        # the same, as JSON
+```
+
+`veltrix help COMMAND` (or `help COMMAND` in the console) explains a command in plain words:
+what it is for, its usage and options (read from the command itself, so always exact), examples
+to copy and the points to know. `COMMAND --help` still lists the options only.
+
+A test checks that every command has a guide in both languages, and that every example only
+uses commands, options and choices that exist.
+
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `veltrix` | Opens the console (in a terminal). |
+| `veltrix help [COMMAND…]` | Detailed help of a command, with examples. |
 | `veltrix version` | Version of the CLI and of Python. |
 | `veltrix doctor [--network]` | Checks Python, the configuration and its permissions, the data directory, the database schema and the plugins. |
 | `veltrix investigation create \| list \| show \| close \| delete` | Investigations and their authorized scope. |
 | `veltrix collect [REF] [-t TARGET] [-m MODULE] [-p PLUGIN] [--preset NAME]` | Passive collection inside the scope. |
 | `veltrix presets list \| show \| set \| remove` | Collection presets: named choices of modules and plugins. |
-| `veltrix observations list [REF] [--target] [--type] [--limit]` | Observed facts with their source. |
-| `veltrix runs list [REF]` | History of collection runs, failures included. |
-| `veltrix entities list [REF] [--type]` | Entities: the targets and what their observations point to. |
-| `veltrix relations list [REF] [--kind observed\|inferred] [--dot]` | Relations with their evidence; `--dot` prints a Graphviz graph. |
+| `veltrix observations list [REF] [-t] [--type] [-p] [--source] [--min-confidence] [--since] [-q] [--sort] [-l]` | Observed facts with their source. |
+| `veltrix runs list [REF] [-s success\|failed] [-p] [--since] [-l]` | History of collection runs, failures included. |
+| `veltrix entities list [REF] [--type] [--origin target\|observed] [--scope in\|out] [-q]` | Entities: the targets and what their observations point to. |
+| `veltrix relations list [REF] [--kind observed\|inferred] [-r] [-e] [--min-confidence] [--dot]` | Relations with their evidence; `--dot` prints a Graphviz graph. |
 | `veltrix evidence list \| show \| export \| verify` | Raw source responses with their hash; `verify` recomputes every hash and checks the seals and their timestamps. |
 | `veltrix evidence seal \| seals \| seal-export \| seal-check \| key` | Signed, chained seals of the evidence. |
 | `veltrix evidence timestamp SEAL [--tsa URL] \| timestamps [REF]` | RFC 3161 timestamps of the seals. |
@@ -159,7 +179,7 @@ Errors are translated too, including the usage errors Typer prints itself ("No s
 | `veltrix report [REF] [-F html\|md\|json\|stix] [--tlp LEVEL] [-f FILE] [--force]` | Investigation report, or STIX 2.1 bundle, from the stored data. |
 | `veltrix modules list \| info` | The 12 intelligence domains and the plugins that provide them. |
 | `veltrix plugins list \| info \| check \| enable \| disable` | Installed plugins. `check` runs their health check and can contact their sources. |
-| `veltrix audit list [--limit N] [--action A] [--ref INV-0001]` | Local audit trail, newest first. |
+| `veltrix audit list [-l N] [-a ACTION\|FAMILY.] [-r INV-0001] [--since] [--result]` | Local audit trail, newest first. |
 | `veltrix config show \| path \| init \| get \| set` | Settings of the active profile. Secrets are masked. |
 | `veltrix config secret set NAME [--stdin] \| list \| remove` | API keys and other secrets. |
 | `veltrix config profile list \| use NAME [--create]` | Named profiles. |
@@ -174,6 +194,7 @@ Global options go before the command:
 | Option | Effect |
 |---|---|
 | `--json` or `-o json` | JSON on stdout. |
+| `--csv` or `-o csv` | CSV on stdout, for a spreadsheet. |
 | `-q`, `--quiet` | Only data and errors. |
 | `-v`, `--verbose` | More details on stderr, for example the progress of `collect`. |
 | `--debug` | Debug logs (JSON on stderr) and full tracebacks. |
@@ -181,6 +202,31 @@ Global options go before the command:
 | `-P`, `--profile NAME` | Another profile for this run. |
 | `--no-color` | No colours. |
 | `--lang en\|fr` | Language of the help and messages. |
+
+**Filters of the lists.** They combine, and all of them apply:
+
+| Option | On | Keeps |
+|---|---|---|
+| `--since 2h\|7d\|2w\|2026-12-01` | observations, runs, evidence, audit | what was seen, run, received or recorded since then |
+| `-q`, `--search TEXT` | observations, entities, investigations, notes, hypotheses | rows containing the text (case ignored, `%` and `_` taken literally) |
+| `--min-confidence 0.6` | observations, relations | a confidence of at least that |
+| `-p`, `--plugin NAME` | observations, runs, evidence | what this plugin found or ran |
+| `--source NAME` | observations | facts from this source |
+| `--sort entity\|type\|confidence\|recent` | observations | the order of the rows |
+| `-s`, `--status success\|failed` | runs | successful or failed runs |
+| `--origin`, `--scope in\|out` | entities | targets or found entities, inside or outside the scope |
+| `-r`, `--relation`, `-e`, `--entity` | relations | one kind of relation, the relations of one entity |
+| `-k`, `--kind`, `-t`, `--target` | evidence | one kind of evidence, the evidence of one target |
+| `-a`, `--about` | notes, hypotheses | those about one entity |
+| `--owner`, `-l`, `--limit` | investigations | those of one owner, the most recent ones |
+| `-a collection.`, `--result` | audit | a family of actions (ending with a dot), one result |
+| `-m`, `--method`, `--state`, `--needs-key` | plugins | one module, method or state, those needing an API key |
+
+When a filter matches nothing, the command says so instead of "no data yet".
+
+**CSV.** The header holds the column keys (`entity,type,value…`), stable for scripts. A cell
+starting with `=`, `+`, `-`, `@` or a control character is prefixed with an apostrophe, so a
+spreadsheet shows it as text and never runs it as a formula: collected values are untrusted.
 
 Data goes to **stdout** and messages go to **stderr**, so `veltrix --json observations list 1 | jq`
 always receives valid JSON. In JSON mode, errors are also JSON, on stderr:

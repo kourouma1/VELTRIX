@@ -1,5 +1,8 @@
 """`veltrix plugins`: installed collection plugins."""
 
+from enum import StrEnum
+from typing import Annotated
+
 import typer
 from rich.text import Text
 
@@ -13,6 +16,19 @@ from veltrix_cli.plugins.base import HealthStatus
 from veltrix_cli.plugins.registry import PluginInfo, discover
 
 app = typer.Typer(help=_("List, inspect, check, enable and disable plugins."), no_args_is_help=True)
+
+
+class Method(StrEnum):
+    PASSIVE = "passive"
+    DIRECT = "direct"
+    LOCAL = "local"
+
+
+class State(StrEnum):
+    ENABLED = "enabled"
+    DISABLED = "disabled"
+
+
 HEALTH_STYLE = {HealthStatus.OK: "green", HealthStatus.DEGRADED: "yellow", HealthStatus.UNAVAILABLE: "red"}
 
 
@@ -27,9 +43,27 @@ def _find(ctx: typer.Context, name: str) -> PluginInfo:
 
 @app.command("list", help=_("List the installed plugins and those that failed to load."))
 @handle_errors
-def list_cmd(ctx: typer.Context) -> None:
+def list_cmd(
+    ctx: typer.Context,
+    module: Annotated[str | None, typer.Option("--module", "-m", help=_("Only the plugins of this module."))] = None,
+    method: Annotated[Method | None, typer.Option("--method", help=_("Only passive, direct or local plugins."))] = None,
+    state_filter: Annotated[
+        State | None, typer.Option("--state", help=_("Only enabled or only disabled plugins."))
+    ] = None,
+    needs_key: Annotated[
+        bool, typer.Option("--needs-key", help=_("Only the plugins that need a secret (an API key)."))
+    ] = False,
+) -> None:
     state = context.get(ctx)
     plugins, failures = discover(state.settings.profile.plugins.disabled)
+    plugins = [
+        p
+        for p in plugins
+        if (module is None or p.module == module)
+        and (method is None or p.method == method.value)
+        and (state_filter is None or p.enabled is (state_filter is State.ENABLED))
+        and (not needs_key or p.required_configuration)
+    ]
     if state.output.json:
         state.output.data(
             {

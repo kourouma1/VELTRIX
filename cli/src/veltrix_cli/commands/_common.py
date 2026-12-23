@@ -4,11 +4,13 @@ import functools
 import logging
 import sys
 from collections.abc import Callable
-from typing import ParamSpec, TypeVar
+from datetime import datetime
+from typing import Annotated, ParamSpec, TypeVar
 
 import typer
 
 from veltrix_cli import context
+from veltrix_cli.domain.scope import parse_since
 from veltrix_cli.errors import ValidationError, VeltrixError
 from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
@@ -68,6 +70,25 @@ def ask(value: str | None, label: str, *, default: str | None = None) -> str:
             "missing value: {label}", hint="Pass it as an option in non-interactive use.", label=label
         )
     return str(typer.prompt(label, default=default))
+
+
+SinceOpt = Annotated[
+    str | None, typer.Option("--since", help=_("Only since then: a duration (2h, 7d, 2w) or a date (2026-12-01)."))
+]
+SearchOpt = Annotated[str | None, typer.Option("--search", "-q", help=_("Only rows containing this text."))]
+MinConfidenceOpt = Annotated[
+    float | None,
+    typer.Option("--min-confidence", min=0.0, max=1.0, help=_("Only a confidence of at least this (0 to 1).")),
+]
+
+
+def empty_message(default: str, *filters: object) -> str:
+    """The message of an empty list: when a filter was given, say that nothing matches it."""
+    return _("Nothing matches these filters.") if any(f not in (None, False, "", []) for f in filters) else default
+
+
+def since(text: str | None) -> datetime | None:
+    return parse_since(text) if text else None
 
 
 def require_ref(ref: str | None) -> str:

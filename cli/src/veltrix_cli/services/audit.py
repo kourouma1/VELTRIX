@@ -42,11 +42,25 @@ class AuditEvent:
 
 
 def list_events(
-    session: Session, *, limit: int = 50, action: str | None = None, object_ref: str | None = None
+    session: Session,
+    *,
+    limit: int = 50,
+    action: str | None = None,
+    object_ref: str | None = None,
+    since: datetime | None = None,
+    result: str | None = None,
 ) -> list[AuditEvent]:
     query = select(AuditEventRow).order_by(AuditEventRow.occurred_at.desc()).limit(limit)
     if action:
-        query = query.where(AuditEventRow.action == action)
+        # `collection.` matches every collection event; a full name matches only that action.
+        if action.endswith("."):
+            query = query.where(AuditEventRow.action.startswith(action, autoescape=True))
+        else:
+            query = query.where(AuditEventRow.action == action)
+    if since is not None:
+        query = query.where(AuditEventRow.occurred_at >= since)
+    if result:
+        query = query.where(AuditEventRow.result == result)
     if object_ref:
         query = query.where(AuditEventRow.object_ref == object_ref)
     return [

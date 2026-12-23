@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
-OutputFormat = Literal["table", "json"]
+OutputFormat = Literal["table", "json", "csv"]
 ColorMode = Literal["auto", "always", "never"]
 LogLevel = Literal["debug", "info", "warning", "error"]
 Language = Literal["auto", "en", "fr"]

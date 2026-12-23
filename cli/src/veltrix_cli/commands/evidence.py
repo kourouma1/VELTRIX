@@ -7,7 +7,7 @@ import typer
 from rich.text import Text
 
 from veltrix_cli import context
-from veltrix_cli.commands._common import handle_errors, human_size, require_ref
+from veltrix_cli.commands._common import SinceOpt, empty_message, handle_errors, human_size, require_ref, since
 from veltrix_cli.commands.observations import RefArg
 from veltrix_cli.commands.timestamps import show_checks, timestamp_cmd, timestamps_cmd, tsa_app
 from veltrix_cli.errors import ValidationError
@@ -33,10 +33,17 @@ def list_cmd(
     ref: RefArg = None,
     plugin: Annotated[str | None, typer.Option("--plugin", "-p", help=_("Only the evidence of this plugin."))] = None,
     limit: Annotated[int, typer.Option("--limit", "-l", min=1, max=100_000, help=_("Maximum number of rows."))] = 1000,
+    kind: Annotated[str | None, typer.Option("--kind", "-k", help=_("Only this kind: http, dns, tls or file."))] = None,
+    target: Annotated[
+        str | None, typer.Option("--target", "-t", help=_("Only the evidence collected on this target."))
+    ] = None,
+    since_text: SinceOpt = None,
 ) -> None:
     state = context.get(ctx)
     with state.database.session() as session:
-        items = service.list_evidence(session, require_ref(ref), plugin=plugin, limit=limit)
+        items = service.list_evidence(
+            session, require_ref(ref), plugin=plugin, limit=limit, kind=kind, target=target, since=since(since_text)
+        )
     if state.output.json:
         state.output.data([i.as_dict() for i in items])
         return
@@ -56,7 +63,9 @@ def list_cmd(
             ("sha256", "SHA-256"),
             ("redacted", _("Redacted")),
         ],
-        empty=_("No evidence yet. It is kept during `veltrix collect`."),
+        empty=empty_message(
+            _("No evidence yet. It is kept during `veltrix collect`."), plugin, kind, target, since_text
+        ),
     )
 
 

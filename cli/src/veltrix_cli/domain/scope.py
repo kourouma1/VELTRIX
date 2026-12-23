@@ -96,6 +96,28 @@ _DURATION = re.compile(r"^(\d{1,4})([hdw])$")
 _UNITS = {"h": "hours", "d": "days", "w": "weeks"}
 
 
+def parse_since(text: str, now: datetime | None = None) -> datetime:
+    """Read the start of a period: `2h`, `7d`, `2w` ago, a date (`2026-12-01`, start of that day UTC)
+    or an ISO date-time. Used by the `--since` filters of the list commands."""
+    now = now or datetime.now(UTC)
+    raw = text.strip().lower()
+    if match := _DURATION.match(raw):
+        return now - timedelta(**{_UNITS[match.group(2)]: int(match.group(1))})
+    try:
+        moment = (
+            datetime.combine(date.fromisoformat(raw), time(0, 0), UTC)
+            if len(raw) == 10
+            else datetime.fromisoformat(text.strip())
+        )
+    except ValueError:
+        raise ValidationError(
+            "'{text}' is not a date or a duration",
+            hint="Use a duration (2h, 7d, 2w) or a date (2026-12-01).",
+            text=text,
+        ) from None
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
 def parse_expiry(text: str, now: datetime | None = None) -> datetime:
     """Read `30d`, `12h`, `2w`, a date (`2027-01-31`, end of that day UTC) or an ISO date-time.
 

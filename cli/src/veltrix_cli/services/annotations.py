@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from veltrix_cli.errors import NotFoundError, ValidationError
@@ -117,9 +117,25 @@ def add(session: Session, ref: str, kind: Kind, text: str, *, about: str | None 
     return _model(row, investigation.ref)
 
 
-def list_all(session: Session, ref: str, kind: Kind | None = None, *, status: Status | None = None) -> list[Annotation]:
+def list_all(
+    session: Session,
+    ref: str,
+    kind: Kind | None = None,
+    *,
+    status: Status | None = None,
+    about: str | None = None,
+    search: str | None = None,
+) -> list[Annotation]:
     investigation = get_row(session, ref)
     query = select(AnnotationRow).where(AnnotationRow.investigation_id == investigation.id)
+    if about:
+        wanted = about.strip().lower()
+        query = query.where(
+            (func.lower(AnnotationRow.about) == wanted)
+            | func.lower(AnnotationRow.about).endswith(":" + wanted, autoescape=True)
+        )
+    if search:
+        query = query.where(func.lower(AnnotationRow.text).contains(search.strip().lower(), autoescape=True))
     if kind is not None:
         query = query.where(AnnotationRow.kind == kind.value)
     if status is not None:

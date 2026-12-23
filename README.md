@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.14.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
+> La version 0.15.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats) et compare les cibles à des **listes publiques de menaces**
 > (Tor, Feodo Tracker, Spamhaus DROP, OpenPhish) sans les envoyer à leurs mainteneurs, et interroge URLhaus et
 > ThreatFox (abuse.ch) avec votre clé gratuite. Elle cherche aussi les **comptes publics** portant un pseudonyme sur dix
@@ -104,7 +104,7 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.14.0 · VELTRIX OSINT                                ]
+       =[ veltrix v0.15.0 · VELTRIX OSINT                                ]
 + -- --=[ 18 plugins · 12/12 modules disponibles                         ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
@@ -151,9 +151,14 @@ veltrix report INV-0001 -f rapport.html       # ou -F md, -F json
 veltrix report INV-0001 -F stix --tlp green -f lot.json   # partage STIX 2.1, marqué TLP:GREEN
 veltrix audit list
 veltrix --lang fr --help                      # aide en français
+veltrix help collect                          # explication simple, options et exemples d'une commande
+veltrix observations list INV-0001 --since 7d --min-confidence 0.6 -q mail   # filtres combinables
+veltrix --csv observations list INV-0001 > faits.csv                         # pour un tableur
 ```
 
-Les données sortent sur stdout (tableau ou JSON) et les messages sur stderr.
+Les données sortent sur stdout (tableau, JSON ou CSV) et les messages sur stderr. Chaque liste a ses filtres
+(`--since`, `--search`, `--min-confidence`, `--plugin`…), et `veltrix help COMMANDE` explique une commande en
+français simple, avec des exemples. Dans la console, tapez `help collect`.
 
 | Commande | Rôle |
 |---|---|
@@ -298,6 +303,7 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Module menaces : listes publiques comparées en local, réputation IP (GreyNoise, Shodan InternetDB)
 - [x] Sources de menaces à clé d'API : URLhaus et ThreatFox (abuse.ch)
 - [ ] Autres sources à clé (AlienVault OTX, VirusTotal)
+- [x] Aide détaillée de chaque commande avec exemples (`veltrix help COMMANDE`), filtres sur toutes les listes, sortie CSV
 - [x] Préréglages de collecte (`--preset`), intégrés ou personnels, dont un mode discret
 - [x] Export STIX 2.1 avec marquage TLP (faits observés seulement, sans indicateurs ni inférences)
 - [x] Module personnes : présence d'un pseudonyme sur dix plateformes, avec minimisation des données

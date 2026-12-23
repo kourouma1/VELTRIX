@@ -21,9 +21,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from veltrix_cli.domain.targets import TargetType
 from veltrix_cli.errors import NotFoundError, StorageError, ValidationError
 from veltrix_cli.net import AllowHost, DnsAnswer, HttpClient, HttpResponse, Resolver, TlsInfo, TlsProber
 from veltrix_cli.paths import ensure_private_dir
@@ -385,7 +386,16 @@ def _model(row: EvidenceRow, target: str | None) -> StoredEvidence:
     )
 
 
-def list_evidence(session: Session, ref: str, *, plugin: str | None = None, limit: int = 1000) -> list[StoredEvidence]:
+def list_evidence(
+    session: Session,
+    ref: str,
+    *,
+    plugin: str | None = None,
+    limit: int = 1000,
+    kind: str | None = None,
+    target: str | None = None,
+    since: datetime | None = None,
+) -> list[StoredEvidence]:
     investigation = get_row(session, ref)
     query = (
         select(EvidenceRow, CollectionRunRow.target_type, CollectionRunRow.target_value)
@@ -396,6 +406,14 @@ def list_evidence(session: Session, ref: str, *, plugin: str | None = None, limi
     )
     if plugin:
         query = query.where(EvidenceRow.plugin == plugin)
+    if kind:
+        query = query.where(EvidenceRow.kind == kind)
+    if target:
+        kind_part, _sep, rest = target.strip().partition(":")
+        value = rest if kind_part.lower() in {t.value for t in TargetType} and rest else target.strip()
+        query = query.where(func.lower(CollectionRunRow.target_value) == value.lower())
+    if since is not None:
+        query = query.where(EvidenceRow.retrieved_at >= since)
     return [_model(row, f"{kind}:{value}" if kind else None) for row, kind, value in session.execute(query)]
 
 

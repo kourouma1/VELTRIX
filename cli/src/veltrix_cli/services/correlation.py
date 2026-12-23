@@ -166,6 +166,50 @@ class Graph:
         return [r for r in self.relations if r.kind == "inferred"]
 
 
+def filter_entities(
+    graph: Graph,
+    *,
+    kind: str | None = None,
+    origin: str | None = None,
+    in_scope: bool | None = None,
+    search: str | None = None,
+) -> list[Entity]:
+    words = (search or "").strip().lower()
+    return [
+        e
+        for e in graph.entities
+        if (kind is None or e.type == kind.strip().lower())
+        and (origin is None or e.origin == origin)
+        and (in_scope is None or e.in_scope is in_scope)
+        and (not words or words in e.value.lower())
+    ]
+
+
+def filter_relations(
+    graph: Graph,
+    *,
+    kind: str | None = None,
+    relation: str | None = None,
+    entity: str | None = None,
+    min_confidence: float | None = None,
+) -> list[Relation]:
+    """Relations kept by the filters of `relations list`. `entity` matches an id (domain:example.org)
+    or a bare value (example.org) at either end of the relation."""
+    wanted = (entity or "").strip().lower()
+
+    def touches(entity_id: str) -> bool:
+        return entity_id.lower() == wanted or entity_id.lower().partition(":")[2] == wanted
+
+    return [
+        r
+        for r in graph.relations
+        if (kind is None or r.kind == kind)
+        and (relation is None or r.relation == relation.strip().lower())
+        and (not wanted or touches(r.source) or touches(r.target))
+        and (min_confidence is None or r.confidence >= min_confidence)
+    ]
+
+
 def _host(value: str) -> str | None:
     """A host name out of a record value; None for the null MX ('0 .') and anything invalid."""
     name = value.strip().lower().rstrip(".")

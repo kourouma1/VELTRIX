@@ -5,7 +5,7 @@ from typing import Annotated
 import typer
 
 from veltrix_cli import context
-from veltrix_cli.commands._common import handle_errors, require_ref
+from veltrix_cli.commands._common import SearchOpt, handle_errors, require_ref
 from veltrix_cli.commands.observations import RefArg
 from veltrix_cli.i18n import _
 from veltrix_cli.services import annotations as service
@@ -17,6 +17,9 @@ hypothesis_app = typer.Typer(
 )
 TextOpt = Annotated[str, typer.Option("--message", "-m", help=_("The text."))]
 AboutOpt = Annotated[str | None, typer.Option("--about", "-a", help=_("Entity it is about, e.g. domain:example.org."))]
+AboutFilter = Annotated[
+    str | None, typer.Option("--about", "-a", help=_("Only those about this entity, e.g. example.org."))
+]
 
 
 def _show(ctx: typer.Context, items: list[Annotation], empty: str) -> None:
@@ -56,9 +59,9 @@ def note_add(ctx: typer.Context, message: TextOpt, ref: RefArg = None, about: Ab
 
 @note_app.command("list", help=_("List the notes of an investigation."))
 @handle_errors
-def note_list(ctx: typer.Context, ref: RefArg = None) -> None:
+def note_list(ctx: typer.Context, ref: RefArg = None, about: AboutFilter = None, search: SearchOpt = None) -> None:
     with context.get(ctx).database.session() as session:
-        items = service.list_all(session, require_ref(ref), Kind.NOTE)
+        items = service.list_all(session, require_ref(ref), Kind.NOTE, about=about, search=search)
     _show(ctx, items, _("No note yet."))
 
 
@@ -83,10 +86,12 @@ def hypothesis_add(ctx: typer.Context, message: TextOpt, ref: RefArg = None, abo
 def hypothesis_list(
     ctx: typer.Context,
     ref: RefArg = None,
-    status: Annotated[Status | None, typer.Option("--status", help=_("Only this status."))] = None,
+    status: Annotated[Status | None, typer.Option("--status", "-s", help=_("Only this status."))] = None,
+    about: AboutFilter = None,
+    search: SearchOpt = None,
 ) -> None:
     with context.get(ctx).database.session() as session:
-        items = service.list_all(session, require_ref(ref), Kind.HYPOTHESIS, status=status)
+        items = service.list_all(session, require_ref(ref), Kind.HYPOTHESIS, status=status, about=about, search=search)
     _show(ctx, items, _("No hypothesis yet."))
 
 

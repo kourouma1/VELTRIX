@@ -2,9 +2,10 @@
 
 from dataclasses import dataclass
 from datetime import datetime
+from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from veltrix_cli.services.investigations import get_row
@@ -51,15 +52,50 @@ def _investigation_id(session: Session, ref: str) -> str:
     return get_row(session, ref).id
 
 
+class Sort(StrEnum):
+    ENTITY = "entity"
+    TYPE = "type"
+    CONFIDENCE = "confidence"
+    RECENT = "recent"
+
+
 def list_observations(
-    session: Session, ref: str, *, entity: str | None = None, type_prefix: str | None = None, limit: int = 500
+    session: Session,
+    ref: str,
+    *,
+    entity: str | None = None,
+    type_prefix: str | None = None,
+    limit: int = 500,
+    plugin: str | None = None,
+    source: str | None = None,
+    min_confidence: float | None = None,
+    since: datetime | None = None,
+    search: str | None = None,
+    sort: Sort = Sort.ENTITY,
 ) -> list[StoredObservation]:
-    query = select(ObservationRow).where(ObservationRow.investigation_id == _investigation_id(session, ref))
+    row = ObservationRow
+    query = select(row).where(row.investigation_id == _investigation_id(session, ref))
     if entity:
-        query = query.where(ObservationRow.entity_value == entity.strip().lower())
+        query = query.where(row.entity_value == entity.strip().lower())
     if type_prefix:
-        query = query.where(ObservationRow.type.startswith(type_prefix.strip().lower()))
-    query = query.order_by(ObservationRow.entity_value, ObservationRow.type, ObservationRow.value).limit(limit)
+        query = query.where(row.type.startswith(type_prefix.strip().lower(), autoescape=True))
+    if plugin:
+        query = query.where(row.plugin == plugin)
+    if source:
+        query = query.where(func.lower(row.source) == source.strip().lower())
+    if min_confidence is not None:
+        query = query.where(row.confidence >= min_confidence)
+    if since is not None:
+        query = query.where(row.last_seen_at >= since)
+    if search:
+        query = query.where(func.lower(row.value).contains(search.strip().lower(), autoescape=True))
+    order = {
+        Sort.ENTITY: (row.entity_value, row.type, row.value),
+        Sort.TYPE: (row.type, row.entity_value, row.value),
+        Sort.CONFIDENCE: (row.confidence.desc(), row.entity_value, row.type),
+        Sort.RECENT: (row.last_seen_at.desc(), row.entity_value, row.type),
+    }[sort]
+    query = query.order_by(*order).limit(limit)
     return [
         StoredObservation(
             f"{r.entity_type}:{r.entity_value}",
@@ -81,13 +117,23 @@ def list_observations(
     ]
 
 
-def list_runs(session: Session, ref: str, *, limit: int = 100) -> list[StoredRun]:
-    query = (
-        select(CollectionRunRow)
-        .where(CollectionRunRow.investigation_id == _investigation_id(session, ref))
-        .order_by(CollectionRunRow.started_at.desc())
-        .limit(limit)
-    )
+def list_runs(
+    session: Session,
+    ref: str,
+    *,
+    limit: int = 100,
+    status: str | None = None,
+    plugin: str | None = None,
+    since: datetime | None = None,
+) -> list[StoredRun]:
+    query = select(CollectionRunRow).where(CollectionRunRow.investigation_id == _investigation_id(session, ref))
+    if status:
+        query = query.where(CollectionRunRow.status == status)
+    if plugin:
+        query = query.where(CollectionRunRow.plugin == plugin)
+    if since is not None:
+        query = query.where(CollectionRunRow.started_at >= since)
+    query = query.order_by(CollectionRunRow.started_at.desc()).limit(limit)
     return [
         StoredRun(
             r.plugin,

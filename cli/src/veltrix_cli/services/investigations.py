@@ -134,12 +134,27 @@ def create(session: Session, *, name: str, scope: Scope) -> Investigation:
     return _to_model(row)
 
 
-def list_all(session: Session, *, status: str | None = None) -> list[Investigation]:
+def list_all(
+    session: Session,
+    *,
+    status: str | None = None,
+    owner: str | None = None,
+    search: str | None = None,
+    limit: int | None = None,
+) -> list[Investigation]:
     rows = session.scalars(
         select(InvestigationRow).options(selectinload(InvestigationRow.targets)).order_by(InvestigationRow.number)
     )
     items = [_to_model(r) for r in rows]
-    return [i for i in items if status is None or i.status == status]
+    words = (search or "").strip().lower()
+    chosen = [
+        i
+        for i in items
+        if (status is None or i.status == status)
+        and (owner is None or i.owner.lower() == owner.strip().lower())
+        and (not words or words in i.name.lower() or words in i.purpose.lower())
+    ]
+    return chosen[-limit:] if limit else chosen  # the most recent ones
 
 
 def show(session: Session, ref: str) -> Investigation:

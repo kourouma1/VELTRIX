@@ -104,6 +104,13 @@ def list_cmd(
     status: Annotated[
         str | None, typer.Option("--status", "-s", help=_("Only active, closed or expired investigations."))
     ] = None,
+    owner: Annotated[str | None, typer.Option("--owner", help=_("Only the investigations of this owner."))] = None,
+    search: Annotated[
+        str | None, typer.Option("--search", "-q", help=_("Only names or purposes containing this text."))
+    ] = None,
+    limit: Annotated[
+        int | None, typer.Option("--limit", "-l", min=1, max=10_000, help=_("Only the most recent ones."))
+    ] = None,
 ) -> None:
     state = context.get(ctx)
     if status is not None and status not in STATUSES:
@@ -111,7 +118,7 @@ def list_cmd(
             "unknown status '{status}'", hint="Use one of: {known}.", status=status, known=", ".join(STATUSES)
         )
     with state.database.session() as session:
-        items = investigations.list_all(session, status=status)
+        items = investigations.list_all(session, status=status, owner=owner, search=search, limit=limit)
     if state.output.json:
         state.output.data([i.as_dict() for i in items])
         return

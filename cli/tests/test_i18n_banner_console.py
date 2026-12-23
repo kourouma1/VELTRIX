@@ -198,7 +198,7 @@ def test_console_help_lists_every_command(monkeypatch: pytest.MonkeyPatch) -> No
     rows = catalogue()
     names = {name for name, _text, _subs in rows}
     registered = {c.name for c in app.registered_commands} | {g.name for g in app.registered_groups}
-    assert names == registered - {"console", "banner"}  # the console lists itself and its banner apart
+    assert names == registered - {"console", "banner", "help"}  # console built-ins, listed apart
     evidence = next(subs for name, _text, subs in rows if name == "evidence")
     assert {"seal", "verify", "timestamp", "tsa"} <= set(evidence)
     assert all(text for _name, text, _subs in rows)
@@ -208,7 +208,7 @@ def test_console_help_lists_every_command(monkeypatch: pytest.MonkeyPatch) -> No
     assert all(name in text for name in names) and "seal-check" in text and "use INV-0001" in text
     assert handle("help evidence seal", run, str, console, lambda: None, catalogue)
     assert handle("? collect", run, str, console, lambda: None, catalogue)
-    assert ran == [["evidence", "seal", "--help"], ["collect", "--help"]]
+    assert ran == [["help", "evidence", "seal"], ["help", "collect"]]
 
 
 def test_console_needs_a_terminal(run) -> None:  # type: ignore[no-untyped-def]

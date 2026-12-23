@@ -1,10 +1,11 @@
 """Output of the CLI.
 
-Data goes to stdout (a table for people, JSON for scripts); messages, warnings and errors go
+Data goes to stdout (a table for people, JSON for scripts, CSV for spreadsheets); messages, warnings and errors go
 to stderr, so `veltrix ... --json | jq` always receives clean JSON. Quiet mode keeps only the
 data and the errors.
 """
 
+import csv
 import json
 import sys
 from collections.abc import Iterable, Mapping, Sequence
@@ -33,6 +34,34 @@ def to_json(data: object) -> str:
     return json.dumps(data, default=_json_default, ensure_ascii=False, indent=2)
 
 
+# A spreadsheet runs a cell starting with one of these as a formula (CSV injection): such a cell is
+# prefixed with an apostrophe, which spreadsheets show as text. Collected values are untrusted.
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r", "\n")
+
+
+def csv_cell(value: object) -> str:
+    if value is None:
+        text = ""
+    elif isinstance(value, bool):
+        text = "true" if value else "false"
+    elif isinstance(value, datetime | date):
+        text = value.isoformat()
+    elif isinstance(value, list | tuple | set | frozenset):
+        text = "; ".join(str(v) for v in value)
+    elif isinstance(value, dict):
+        text = json.dumps(value, default=_json_default, ensure_ascii=False, sort_keys=True)
+    else:
+        text = str(value)
+    return "'" + text if text.startswith(_FORMULA_START) else text
+
+
+def write_csv(rows: Sequence[Mapping[str, Any]], keys: Sequence[str]) -> None:
+    writer = csv.writer(sys.stdout, lineterminator="\n")
+    writer.writerow(keys)
+    for row in rows:
+        writer.writerow([csv_cell(row.get(key)) for key in keys])
+
+
 @dataclass
 class Output:
     format: OutputFormat = "table"
@@ -52,12 +81,19 @@ class Output:
     def json(self) -> bool:
         return self.format == "json"
 
+    @property
+    def csv(self) -> bool:
+        return self.format == "csv"
+
     # -- data (stdout) -----------------------------------------------------------------------
 
     def data(self, payload: object) -> None:
         """Raw data: JSON in JSON mode, a key/value table otherwise."""
         if self.json:
             sys.stdout.write(to_json(payload) + "\n")
+        elif self.csv and isinstance(payload, list) and all(isinstance(p, Mapping) for p in payload):
+            keys = list(dict.fromkeys(k for p in payload for k in p))
+            write_csv(payload, keys)
         elif isinstance(payload, Mapping):
             self.record(payload)
         else:
@@ -66,6 +102,9 @@ class Output:
     def record(self, values: Mapping[str, Any], title: str | None = None) -> None:
         if self.json:
             sys.stdout.write(to_json(values) + "\n")
+            return
+        if self.csv:
+            write_csv([{"key": k, "value": v} for k, v in values.items()], ["key", "value"])
             return
         table = Table(show_header=False, box=None, title=title, title_justify="left", pad_edge=False)
         table.add_column(style="bold cyan", no_wrap=True)
@@ -84,6 +123,9 @@ class Output:
     ) -> None:
         if self.json:
             sys.stdout.write(to_json(list(rows)) + "\n")
+            return
+        if self.csv:  # the column keys, not their translated labels: a header scripts can rely on
+            write_csv(rows, [key for key, _label in columns])
             return
         if not rows:
             self.info(empty or _("Nothing to show."))

@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 
 from veltrix_cli import context
-from veltrix_cli.commands._common import handle_errors, require_ref
+from veltrix_cli.commands._common import MinConfidenceOpt, SearchOpt, empty_message, handle_errors, require_ref
 from veltrix_cli.commands.observations import RefArg
 from veltrix_cli.i18n import _
 from veltrix_cli.services import correlation
@@ -25,6 +25,16 @@ class Kind(StrEnum):
     INFERRED = "inferred"
 
 
+class Origin(StrEnum):
+    TARGET = "target"
+    OBSERVED = "observed"
+
+
+class ScopeFilter(StrEnum):
+    IN = "in"
+    OUT = "out"
+
+
 def _yes_no(value: bool | None) -> str:
     return "—" if value is None else _("yes") if value else _("no")
 
@@ -35,11 +45,24 @@ def entities_list(
     ctx: typer.Context,
     ref: RefArg = None,
     kind: Annotated[str | None, typer.Option("--type", help=_("Only this entity type, e.g. domain or ip."))] = None,
+    origin: Annotated[
+        Origin | None, typer.Option("--origin", help=_("Only the targets, or only what was found from them."))
+    ] = None,
+    scope: Annotated[
+        ScopeFilter | None, typer.Option("--scope", help=_("Only the entities inside, or outside, the scope."))
+    ] = None,
+    search: SearchOpt = None,
 ) -> None:
     state = context.get(ctx)
     with state.database.session() as session:
         graph = correlation.correlate(session, require_ref(ref))
-    items = [e for e in graph.entities if kind is None or e.type == kind.strip().lower()]
+    items = correlation.filter_entities(
+        graph,
+        kind=kind,
+        origin=origin.value if origin else None,
+        in_scope=None if scope is None else scope is ScopeFilter.IN,
+        search=search,
+    )
     if state.output.json:
         state.output.data([e.as_dict() for e in items])
         return
@@ -52,7 +75,7 @@ def entities_list(
             ("in_scope", _("In scope")),
             ("observations", _("Observations")),
         ],
-        empty=_("No entity yet. Run `veltrix collect` first."),
+        empty=empty_message(_("No entity yet. Run `veltrix collect` first."), kind, origin, scope, search),
     )
 
 
@@ -63,13 +86,26 @@ def relations_list(
     ref: RefArg = None,
     kind: Annotated[Kind | None, typer.Option("--kind", help=_("Only observed or only inferred relations."))] = None,
     dot: Annotated[bool, typer.Option("--dot", help=_("Print a Graphviz DOT graph instead of a table."))] = False,
+    relation: Annotated[
+        str | None, typer.Option("--relation", "-r", help=_("Only this relation, e.g. resolves_to."))
+    ] = None,
+    entity: Annotated[
+        str | None,
+        typer.Option("--entity", "-e", help=_("Only the relations of this entity, e.g. example.org or ip:192.0.2.10.")),
+    ] = None,
+    min_confidence: MinConfidenceOpt = None,
 ) -> None:
     state = context.get(ctx)
     reference = require_ref(ref)
     with state.database.session() as session:
         graph = correlation.correlate(session, reference)
-    if kind is not None:
-        graph.relations = [r for r in graph.relations if r.kind == kind.value]
+    graph.relations = correlation.filter_relations(
+        graph,
+        kind=kind.value if kind else None,
+        relation=relation,
+        entity=entity,
+        min_confidence=min_confidence,
+    )
     if dot:
         sys.stdout.write(correlation.to_dot(graph, f"INV-{parse_ref(reference):04d}"))
         return
@@ -89,7 +125,7 @@ def relations_list(
             ("confidence", _("Confidence")),
             ("evidence", _("Evidence")),
         ],
-        empty=_("No relation yet. Run `veltrix collect` first."),
+        empty=empty_message(_("No relation yet. Run `veltrix collect` first."), kind, relation, entity, min_confidence),
     )
     if graph.inferred():
         state.output.info(

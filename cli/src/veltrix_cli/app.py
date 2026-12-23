@@ -21,10 +21,13 @@ from veltrix_cli.commands import (
     plugins,
     presets,
 )
+from veltrix_cli.commands import help as help_command
 from veltrix_cli.commands.collect import HELP as COLLECT_HELP
 from veltrix_cli.commands.collect import collect
 from veltrix_cli.commands.doctor import HELP as DOCTOR_HELP
 from veltrix_cli.commands.doctor import doctor
+from veltrix_cli.commands.help import HELP as HELP_HELP
+from veltrix_cli.commands.help import help_cmd
 from veltrix_cli.commands.report import HELP as REPORT_HELP
 from veltrix_cli.commands.report import report
 from veltrix_cli.commands.version import HELP as VERSION_HELP
@@ -44,7 +47,10 @@ apply_to_typer()
 app = typer.Typer(
     name="veltrix",
     help=_("VELTRIX OSINT — passive open-source intelligence, from the command line. Authorized scope only."),
-    epilog=_("Run `veltrix` alone in a terminal to open the interactive console."),
+    epilog=_(
+        "`veltrix help COMMAND` explains a command with examples. "
+        "Run `veltrix` alone in a terminal to open the interactive console."
+    ),
     no_args_is_help=True,
     add_completion=False,
     pretty_exceptions_enable=False,
@@ -54,6 +60,7 @@ app.command("version", help=VERSION_HELP)(version)
 app.command("doctor", help=DOCTOR_HELP)(doctor)
 app.command("collect", help=COLLECT_HELP)(collect)
 app.command("report", help=REPORT_HELP)(report)
+app.command("help", help=HELP_HELP)(help_cmd)
 app.add_typer(investigation.app, name="investigation")
 app.add_typer(observations.app, name="observations")
 app.add_typer(observations.runs_app, name="runs")
@@ -92,8 +99,11 @@ def root(
     json_output: Annotated[
         bool, typer.Option("--json", help=_("Print JSON on stdout (same as --output json)."))
     ] = False,
+    csv_output: Annotated[
+        bool, typer.Option("--csv", help=_("Print CSV on stdout, for a spreadsheet (same as --output csv)."))
+    ] = False,
     output: Annotated[
-        str | None, typer.Option("--output", "-o", help=_("table or json. Default: from the profile."))
+        str | None, typer.Option("--output", "-o", help=_("table, json or csv. Default: from the profile."))
     ] = None,
     quiet: Annotated[bool, typer.Option("--quiet", "-q", help=_("Only data and errors."))] = False,
     verbose: Annotated[bool, typer.Option("--verbose", "-v", help=_("More details on stderr."))] = False,
@@ -116,9 +126,11 @@ def root(
     except ConfigError:
         pass  # reported by the command that needs the settings; `config init --force` still works
     if output is not None:
-        if output not in ("table", "json"):
-            raise typer.BadParameter(_("must be table or json"), param_hint="--output")
-        fmt = "json" if output == "json" else "table"
+        if output not in ("table", "json", "csv"):
+            raise typer.BadParameter(_("must be table, json or csv"), param_hint="--output")
+        fmt = "json" if output == "json" else "csv" if output == "csv" else "table"
+    if csv_output:
+        fmt = "csv"
     if json_output:
         fmt = "json"
     configure_logging(level, debug=debug)
@@ -159,22 +171,7 @@ def _run_line(words: list[str]) -> int:
 
 def catalogue() -> list[tuple[str, str, list[str]]]:
     """Every veltrix command with its one-line help and sub-commands, read from the application itself."""
-    from typer.core import TyperGroup  # noqa: PLC0415
-
-    group = typer.main.get_command(app)
-    if not isinstance(group, TyperGroup):
-        return []
-    context = typer.Context(group, info_name="veltrix")
-    rows = []
-    for name in group.list_commands(context):
-        command = group.get_command(context, name)
-        if command is None or command.hidden or name in {"console", "banner"}:  # banner is a console built-in
-            continue
-        subcommands: list[str] = []
-        if isinstance(command, TyperGroup):
-            subcommands = [s for s, sub in command.commands.items() if not sub.hidden]
-        rows.append((name, command.get_short_help_str(limit=140), subcommands))
-    return rows
+    return help_command.catalogue(typer.main.get_command(app))
 
 
 def start_console(store: ConfigStore, profile: str | None) -> None:
