@@ -1409,6 +1409,8 @@ veltrix report 1 -F stix --tlp amber -f bundle.json</pre>
     <div>
       <span class="block text-[clamp(32px,4vw,48px)] leading-none font-extrabold tracking-[0.04em] [font-stretch:125%]">VELTRI<span class="text-gold">X</span></span>
       <p class="mt-2.5 font-mono text-xs tracking-[0.12em] text-dim">OSINT · CLI · v0.16.0</p>
+      <p class="label mt-8">Contact</p>
+      <a class="mt-2 inline-block text-[14.5px] text-muted underline decoration-line-2 underline-offset-4 hover:text-gold hover:decoration-gold" href="mailto:martinkourouma9@gmail.com">martinkourouma9@gmail.com</a>
     </div>
     <div>
       <p class="label">Projet</p>
@@ -1433,6 +1435,10 @@ veltrix report 1 -F stix --tlp amber -f bundle.json</pre>
   </div>
 </footer>
 
+<a href="#top" class="fixed right-5 bottom-5 z-40 grid size-12 translate-y-3 place-items-center rounded-full border border-line-2 bg-ink text-paper opacity-0 transition-all duration-300 ease-soft pointer-events-none hover:border-gold hover:text-gold sm:right-8 sm:bottom-8" aria-label="Revenir en haut de la page" data-totop>
+  <svg viewBox="0 0 20 20" class="size-[18px]" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 16V4M4.5 9.5 10 4l5.5 5.5"/></svg>
+</a>
+
 <script>
 (() => {
   "use strict";
@@ -1443,7 +1449,7 @@ veltrix report 1 -F stix --tlp amber -f bundle.json</pre>
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
   /* En-tête : bordure et barre de progression au défilement */
-  const header = $("[data-header]"), bar = $("[data-progress]");
+  const header = $("[data-header]"), bar = $("[data-progress]"), totop = $("[data-totop]");
   let ticking = false;
   const onScroll = () => {
     if (ticking) return;
@@ -1452,12 +1458,25 @@ veltrix report 1 -F stix --tlp amber -f bundle.json</pre>
       const max = root.scrollHeight - innerHeight;
       header.classList.toggle("border-line", scrollY > 8);
       header.classList.toggle("border-transparent", scrollY <= 8);
+      const up = scrollY > 700;
+      totop.classList.toggle("opacity-0", !up);
+      totop.classList.toggle("translate-y-3", !up);
+      totop.classList.toggle("pointer-events-none", !up);
+      totop.tabIndex = up ? 0 : -1;
       bar.style.transform = `scaleX(${max > 0 ? scrollY / max : 0})`;
       ticking = false;
     });
   };
   addEventListener("scroll", onScroll, { passive: true });
   onScroll();
+
+  /* Retour en haut (bouton flottant et logo) : l'en-tête collant est toujours « visible », on défile donc soi-même */
+  $$('a[href="#top"]').forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+    history.replaceState(null, "", location.pathname + location.search);
+    $("#top a").focus({ preventScroll: true });
+  }));
 
   /* Menu mobile */
   const menu = $("[data-menu]"), nav = $("#nav");
