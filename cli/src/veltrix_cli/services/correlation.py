@@ -59,6 +59,8 @@ OBSERVED: dict[str, tuple[str, str]] = {
     "threat.listed": ("listed_in", "threat_list"),
     "internetdb.hostname": ("hostname_seen", "domain"),
     "internetdb.vuln": ("reported_vulnerability", "vulnerability"),
+    "threatfox.malware": ("reported_for_malware", "malware"),
+    "urlhaus.malware_url": ("serves_reported_malware_url", "url"),
 }
 
 # observed relation shared by several entities -> (inferred relation, reason)
@@ -102,6 +104,11 @@ INFERRED: dict[str, tuple[str, str]] = {
         "shares_location",
         "Both images carry the same GPS position in their metadata. Positions can be edited or copied: "
         "this does not prove they were taken together.",
+    ),
+    "reported_for_malware": (
+        "shares_malware_family",
+        "Both are reported to ThreatFox for the same malware family. A family is used by many unrelated "
+        "operators, and reports can be wrong: this does not prove a common operator.",
     ),
     "in_network": (
         "shares_network",

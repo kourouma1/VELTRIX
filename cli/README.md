@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.9.0.** This version provides:
+**Status: version 0.10.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
@@ -14,7 +14,8 @@ API server and no database server.
   InternetDB);
 - **threat intelligence**: public threat lists (Tor exits, Feodo Tracker, Spamhaus DROP,
   OpenPhish) compared **locally**, without sending the target, and two reputation services for
-  IP addresses (GreyNoise community, Shodan InternetDB), all without an API key;
+  IP addresses (GreyNoise community, Shodan InternetDB), all without an API key; with a free
+  abuse.ch key, **URLhaus** and **ThreatFox** reports;
 - **direct collection**, only when the scope authorizes it, with two plugins: web technologies
   and protective headers of a site, and its TLS certificate;
 - **files**: images and documents the analyst adds to an investigation, kept as evidence and
@@ -277,6 +278,8 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
 | `threat-feeds` | threat | passive | ip, domain, url | Whether the target is on each public list (`threat.listed`, `threat.not_listed`), with what the list says (malware, network, phishing URLs); `threat.unchecked` for a list that could not be read |
 | `greynoise` | threat | passive | ip | Whether GreyNoise sensors saw the address scanning (`greynoise.noise`), its classification, its name, a common business service (`greynoise.riot`) |
 | `internetdb` | ip | passive | ip | Open ports, names, products (CPE), tags and reported vulnerabilities Shodan saw (`internetdb.*`), or `internetdb.no_data` |
+| `urlhaus` | threat | passive | ip, domain, url | Malware URLs reported to abuse.ch URLhaus on the host, or the URL itself (`urlhaus.malware_url`, status, threat, tags), other blocklists listing it (`urlhaus.blocklist`), files downloaded from a URL (`urlhaus.payload`), or `urlhaus.not_listed`. Needs `abusech_auth_key` |
+| `threatfox` | threat | passive | ip, domain, url | Indicators of compromise reported to abuse.ch ThreatFox (`threatfox.ioc`, with the malware family, threat type and reporter confidence), the families (`threatfox.malware`), or `threatfox.not_listed`. Needs `abusech_auth_key` |
 | `web-tech` | technology | direct | domain | Status and title of the home page, technologies (`web.technology`), protective headers present or absent (`web.security_header`), cookie names and attributes (`web.cookie`), a redirect it did not follow (`web.redirect`) |
 
 - **DNS** goes through the system resolver configuration. No mail server is contacted: there
@@ -336,10 +339,20 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
   time it does not give: VELTRIX never connects to the address. Its vulnerabilities are inferred
   from banners, never tested, with confidence "low". Names it gives become `hostname_seen`
   relations, its vulnerabilities `reported_vulnerability` relations.
+- **URLhaus and ThreatFox** (abuse.ch) need a free key, created at `https://auth.abuse.ch/` and
+  stored with `veltrix config secret set abusech_auth_key` (or `VELTRIX_SECRET_ABUSECH_AUTH_KEY`).
+  The key is sent in the `Auth-Key` header only: it is never kept in evidence, observations or
+  logs. The host, IP or URL is sent to abuse.ch. Without the key, both plugins are skipped and
+  `collect` says so; asking for one with `-p` stops with a configuration error (exit code 3). A
+  refused key fails the run with "abuse.ch refused the key". ThreatFox searches by substring:
+  only indicators that are really the target (the IP, `IP:port`, the domain, a URL on the domain
+  or a subdomain, the exact URL) are kept. Two targets reported for the same malware family give
+  an inferred `shares_malware_family` relation, with confidence "low": a family is used by many
+  unrelated operators.
 - **Local plugins** read only files added with `veltrix file add`, and only those read files:
   they get no network client and no secret. See [Files](#files).
 
-None of these plugins needs an API key.
+Only `urlhaus` and `threatfox` need a key (one free abuse.ch key for both).
 
 ### Observations
 
@@ -711,7 +724,11 @@ veltrix config set secret_store file               # or keyring, or auto (defaul
   show up in the shell history and in the process list.
 - **Never printed.** `config show` and `secret list` display `********`.
 - **Only to the plugins that ask.** A plugin receives only the secrets it declares in
-  `required_configuration`.
+  `required_configuration`. A plugin whose secret is missing is skipped by `collect`, which
+  names it and the missing secret.
+- **Sent in a header.** A key sent to an API goes in a request header; the HTTP client refuses
+  header values with a line break and headers it sets itself (Host, User-Agent, Content-Type…).
+  Requests are never kept: only the answers are, as evidence.
 - **Clear text in the file.** Secrets stored in the file are protected by the 0600 permissions,
   not encrypted. Prefer the keyring, or the environment variables on a shared machine.
 
@@ -829,8 +846,9 @@ placeholders.
 - **Correlation.** Entities are matched by their exact normalized value. There is no fuzzy
   matching, and an inferred relation only means two entities share one resource.
 - **crt.sh.** The public service is often overloaded and can fail for a while.
-- **Threats.** Only free sources without a key are used: URLhaus and ThreatFox (abuse.ch) now
-  require a key and are not integrated yet; neither are AlienVault OTX or VirusTotal. Lists are
+- **Threats.** URLhaus and ThreatFox need your abuse.ch key: they were tested on synthetic answers
+  and, live, only up to the refusal of an invalid key. AlienVault OTX and VirusTotal are not
+  integrated. Lists are
   matched on the exact address, network or host: a domain is not resolved to check its addresses
   (collect its `dns-records`, then add the addresses as targets). GreyNoise and InternetDB
   receive the address; they can be unavailable or rate-limited.

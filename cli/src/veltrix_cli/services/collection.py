@@ -190,6 +190,20 @@ def _reads(info: PluginInfo, media_type: str) -> bool:
     return info.plugin_class is not None and media_type in info.plugin_class.media_types
 
 
+def unconfigured(plugins: Sequence[PluginInfo], has_secret: Callable[[str], bool]) -> dict[str, list[str]]:
+    """Enabled plugins missing a secret they need, with the names of the missing secrets."""
+    return {
+        p.name: missing
+        for p in plugins
+        if p.enabled and (missing := [name for name in p.required_configuration if not has_secret(name)])
+    }
+
+
+def without(plugins: Sequence[PluginInfo], names: Mapping[str, object]) -> list[PluginInfo]:
+    """The same plugins, those named left out of collection (kept known, so filters still resolve)."""
+    return [dataclasses.replace(p, enabled=False) if p.name in names else p for p in plugins]
+
+
 def skipped_direct(item: investigations.Investigation, plugins: Sequence[PluginInfo]) -> list[str]:
     """Enabled direct plugins left out because the scope authorizes passive collection only."""
     if "direct" in item.methods:

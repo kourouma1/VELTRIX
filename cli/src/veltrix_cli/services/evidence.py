@@ -16,7 +16,7 @@ import logging
 import os
 import re
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -96,6 +96,42 @@ class RecordingHttp:
             RawResponse(
                 kind="http",
                 locator=clean_text(response.url, limit=2048),
+                status=response.status,
+                media_type=response.media_type,
+                body=stored,
+                original_sha256=_sha256(response.body),
+                redacted=stored != response.body,
+                retrieved_at=datetime.now(UTC),
+            )
+        )
+        return response
+
+    def post(
+        self,
+        url: str,
+        body: bytes,
+        *,
+        content_type: str,
+        accept: str,
+        max_bytes: int = 100_000,
+        headers: Mapping[str, str] | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:
+        """The answer is kept; the request, its headers (an API key) included, is not."""
+        response = self._inner.post(
+            url,
+            body,
+            content_type=content_type,
+            accept=accept,
+            max_bytes=max_bytes,
+            headers=headers,
+            allow_host=allow_host,
+        )
+        stored = self._redact(response.url, response.body)
+        self._recorder.add(
+            RawResponse(
+                kind="http",
+                locator=clean_text(url, limit=2048),
                 status=response.status,
                 media_type=response.media_type,
                 body=stored,

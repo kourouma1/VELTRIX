@@ -18,7 +18,7 @@ import ssl
 import tempfile
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -41,6 +41,8 @@ JSON_ACCEPT = "application/rdap+json, application/json"
 PAGE_ACCEPT = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5"
 FEED_ACCEPT = "text/plain, application/json;q=0.9, */*;q=0.5"
 MAX_FEED_AGE = timedelta(hours=24)  # no plugin may reuse a copy older than this
+# Headers a caller may not set on a POST: the client decides them.
+RESERVED_HEADERS = frozenset({"host", "content-type", "content-length", "accept", "user-agent", "cookie", "connection"})
 REDIRECT_CODES = {301, 302, 303, 307, 308}
 
 Resolve = Callable[[str], list[str]]
@@ -120,6 +122,18 @@ class HttpClient(Protocol):
         max_age: timedelta,
         max_bytes: int | None = None,
         timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse: ...
+
+    def post(
+        self,
+        url: str,
+        body: bytes,
+        *,
+        content_type: str,
+        accept: str,
+        max_bytes: int = 100_000,
+        headers: Mapping[str, str] | None = None,
         allow_host: AllowHost | None = None,
     ) -> HttpResponse: ...
 
@@ -241,16 +255,35 @@ class SafeHttpClient:
             _keep_feed(cache_dir, url, fetched)
         return fetched
 
-    def post(self, url: str, body: bytes, *, content_type: str, accept: str, max_bytes: int = 100_000) -> HttpResponse:
-        """POST a small body to a public HTTPS service (a timestamp authority, for example).
+    def post(
+        self,
+        url: str,
+        body: bytes,
+        *,
+        content_type: str,
+        accept: str,
+        max_bytes: int = 100_000,
+        headers: Mapping[str, str] | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:
+        """POST a small body to a public HTTPS service (a timestamp authority, an API).
 
-        No redirect is followed: a service that answers a POST with a redirect is refused.
+        No redirect is followed: a service that answers a POST with a redirect is refused. Extra
+        `headers` (an API key, for example) are sent as given and never kept or logged; they
+        cannot replace the headers the client sets itself.
         """
         host = check_public_url(url, self._resolve)
+        if allow_host is not None and not allow_host(host):
+            raise NetworkError(f"refused {host}: outside what this plugin may reach")
+        extra = dict(headers or {})
+        if any(name.lower() in RESERVED_HEADERS for name in extra):
+            raise NetworkError("refused: a reserved header cannot be set by the caller")
+        if any("\r" in value or "\n" in value for value in extra.values()):
+            raise NetworkError("refused: a header value cannot hold a line break")
         self._pace(host)
         try:
             with self._client.stream(
-                "POST", url, content=body, headers={"Content-Type": content_type, "Accept": accept}
+                "POST", url, content=body, headers={**extra, "Content-Type": content_type, "Accept": accept}
             ) as response:
                 if response.status_code in REDIRECT_CODES:
                     raise NetworkError(f"{host} answered with a redirect: not followed for a POST")

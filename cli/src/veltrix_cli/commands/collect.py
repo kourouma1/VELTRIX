@@ -9,7 +9,7 @@ from veltrix_cli import context
 from veltrix_cli.commands._common import handle_errors, require_ref
 from veltrix_cli.commands._plugins_runtime import Runtime
 from veltrix_cli.commands.timestamps import stamp
-from veltrix_cli.errors import VeltrixError
+from veltrix_cli.errors import ConfigError, VeltrixError
 from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
 from veltrix_cli.paths import evidence_dir, keys_dir
@@ -65,9 +65,29 @@ def collect(
         item = investigations.show(session, require_ref(ref))
         added = {f.sha256: f.media_type for f in files.list_files(session, item.ref)}
     found, _failures = discover(state.settings.profile.plugins.disabled)
+    missing = collection.unconfigured(found, lambda name: bool(state.settings.secret(name)))
+    for name in plugins or []:
+        if name in missing:
+            raise ConfigError(
+                "{plugin} needs the secret {secret}, which is not stored",
+                hint="Store it with `veltrix config secret set {secret}`.",
+                plugin=name,
+                secret=missing[name][0],
+            )
+    if missing:
+        state.output.info(
+            _("Skipped, a secret is missing: {plugins}").format(
+                plugins=", ".join(f"{name} ({', '.join(secrets)})" for name, secrets in sorted(missing.items()))
+            )
+        )
     try:
         pairs = collection.plan(
-            item, found, targets=targets or [], modules=modules or [], names=plugins or [], files=added
+            item,
+            collection.without(found, missing),
+            targets=targets or [],
+            modules=modules or [],
+            names=plugins or [],
+            files=added,
         )
     except CollectionRefused as exc:
         collection.record_refusal(database, item.ref, exc.code)

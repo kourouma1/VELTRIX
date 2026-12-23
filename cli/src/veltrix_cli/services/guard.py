@@ -12,6 +12,7 @@ Redirects are checked hop by hop by the HTTP client with the same rule.
 """
 
 import dataclasses
+from collections.abc import Mapping
 from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -72,6 +73,30 @@ class ScopedHttp:
             max_age=max_age,
             max_bytes=max_bytes,
             timeout=timeout,
+            allow_host=self._third_party,
+        )
+
+    def post(
+        self,
+        url: str,
+        body: bytes,
+        *,
+        content_type: str,
+        accept: str,
+        max_bytes: int = 100_000,
+        headers: Mapping[str, str] | None = None,
+        allow_host: AllowHost | None = None,
+    ) -> HttpResponse:  # an API query is a third-party source: same rule as get_json
+        host = _host(url)
+        if not self._third_party(host):
+            raise NetworkError(f"refused {host}: it is a target, and sources are queried through third parties")
+        return self._inner.post(
+            url,
+            body,
+            content_type=content_type,
+            accept=accept,
+            max_bytes=max_bytes,
+            headers=headers,
             allow_host=self._third_party,
         )
 

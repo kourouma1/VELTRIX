@@ -36,6 +36,8 @@ class FakeHttp:
     asked: list[str] = field(default_factory=list)
     web: dict[str, HttpResponse] = field(default_factory=dict)  # answers of get_page
     feeds: dict[str, HttpResponse] = field(default_factory=dict)  # answers of get_feed
+    posted: dict[tuple[str, bytes], tuple[int, Any]] = field(default_factory=dict)  # answers of post
+    sent: list[tuple[str, bytes, dict[str, str]]] = field(default_factory=list)  # every POST, headers included
 
     def get_json(self, url: str, **_limits: object) -> HttpResponse:
         self.asked.append(url)
@@ -44,6 +46,13 @@ class FakeHttp:
         status, data = self.pages[url]
         body = json.dumps(data).encode() if data is not None else b"error page"
         return HttpResponse(url, status, data if status == 200 else None, body, "application/json")
+
+    def post(self, url: str, body: bytes, *, headers: dict[str, str] | None = None, **_options: object) -> HttpResponse:
+        self.sent.append((url, body, dict(headers or {})))
+        if (url, body) not in self.posted:
+            raise NetworkError(f"unexpected POST {url}")
+        status, data = self.posted[(url, body)]
+        return HttpResponse(url, status, None, json.dumps(data).encode(), "application/json")
 
     def get_feed(self, url: str, **_limits: object) -> HttpResponse:
         self.asked.append(url)
