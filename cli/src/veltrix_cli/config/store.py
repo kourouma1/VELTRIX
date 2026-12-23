@@ -9,7 +9,7 @@ import yaml
 from pydantic import ValidationError as PydanticValidationError
 
 from veltrix_cli.config import keystore
-from veltrix_cli.config.model import SETTABLE_KEYS, ConfigFile, Profile
+from veltrix_cli.config.model import SETTABLE_KEYS, ConfigFile, Preset, Profile
 from veltrix_cli.errors import ConfigError, ValidationError
 from veltrix_cli.paths import default_config_file, ensure_private_dir
 
@@ -242,6 +242,29 @@ class ConfigStore:
         if (name in disabled) == before:
             return False
         current.plugins.disabled = sorted(disabled)
+        self.save(config)
+        return True
+
+    def set_preset(self, name: str, preset: Preset, profile: str | None = None) -> bool:
+        """Add or replace a collection preset. Returns True when it replaced one."""
+        config = self.load()
+        current = config.profiles.setdefault(profile or config.active_profile, Profile())
+        data = current.model_dump()
+        replaced = name in data["presets"]
+        data["presets"][name] = preset.model_dump()
+        try:
+            validated = Profile.model_validate(data)
+        except PydanticValidationError as exc:
+            raise ValidationError("preset: {details}", details=_format_errors(exc)) from exc
+        config.profiles[profile or config.active_profile] = validated
+        self.save(config)
+        return replaced
+
+    def remove_preset(self, name: str, profile: str | None = None) -> bool:
+        config = self.load()
+        current = config.profiles.setdefault(profile or config.active_profile, Profile())
+        if current.presets.pop(name, None) is None:
+            return False
         self.save(config)
         return True
 

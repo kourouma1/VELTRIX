@@ -19,6 +19,7 @@ from veltrix_cli.commands import (
     modules,
     observations,
     plugins,
+    presets,
 )
 from veltrix_cli.commands.collect import HELP as COLLECT_HELP
 from veltrix_cli.commands.collect import collect
@@ -64,6 +65,7 @@ app.add_typer(annotations.note_app, name="note")
 app.add_typer(annotations.hypothesis_app, name="hypothesis")
 app.add_typer(modules.app, name="modules")
 app.add_typer(plugins.app, name="plugins")
+app.add_typer(presets.app, name="presets")
 app.add_typer(audit.app, name="audit")
 app.add_typer(config.app, name="config")
 app.add_typer(db.app, name="db")

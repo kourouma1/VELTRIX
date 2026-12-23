@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.13.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
+> La version 0.14.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats) et compare les cibles à des **listes publiques de menaces**
 > (Tor, Feodo Tracker, Spamhaus DROP, OpenPhish) sans les envoyer à leurs mainteneurs, et interroge URLhaus et
 > ThreatFox (abuse.ch) avec votre clé gratuite. Elle cherche aussi les **comptes publics** portant un pseudonyme sur dix
@@ -104,7 +104,7 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.13.0 · VELTRIX OSINT                                ]
+       =[ veltrix v0.14.0 · VELTRIX OSINT                                ]
 + -- --=[ 18 plugins · 12/12 modules disponibles                         ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
@@ -129,6 +129,8 @@ veltrix investigation create \
   --target example.org --target '*.example.net' --target 203.0.113.0/24 --expires 30d
 veltrix collect INV-0001                      # toutes les cibles concrètes du périmètre
 veltrix collect INV-0001 -t www.example.net   # couverte par *.example.net
+veltrix collect INV-0001 --preset discreet    # préréglage : aucun service de recherche ne reçoit les cibles
+veltrix presets list                          # infrastructure, threat, identity, files, quick, discreet + les vôtres
 veltrix investigation create --name "Audit web" --purpose "Mission ENG-2026-015, autorisation écrite" \
   --target example.org --expires 7d --allow-direct   # autorise une page et une poignée de main TLS
 veltrix collect INV-0002 -m technology        # technologies web, en-têtes de sécurité, cookies
@@ -157,6 +159,7 @@ Les données sortent sur stdout (tableau ou JSON) et les messages sur stderr.
 |---|---|
 | `veltrix` | Console interactive (dans un terminal) |
 | `veltrix collect` | Collecte dans le périmètre autorisé : passive, et directe si le périmètre l'autorise |
+| `veltrix presets …` | Préréglages de collecte : choix nommés de modules et de plugins (`collect --preset NOM`) |
 | `veltrix observations list` | Faits observés, avec leur source |
 | `veltrix runs list` | Historique des exécutions de collecte |
 | `veltrix entities list` / `veltrix relations list` | Entités, relations observées et inférées, export Graphviz (`--dot`) |
@@ -295,6 +298,7 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Module menaces : listes publiques comparées en local, réputation IP (GreyNoise, Shodan InternetDB)
 - [x] Sources de menaces à clé d'API : URLhaus et ThreatFox (abuse.ch)
 - [ ] Autres sources à clé (AlienVault OTX, VirusTotal)
+- [x] Préréglages de collecte (`--preset`), intégrés ou personnels, dont un mode discret
 - [x] Export STIX 2.1 avec marquage TLP (faits observés seulement, sans indicateurs ni inférences)
 - [x] Module personnes : présence d'un pseudonyme sur dix plateformes, avec minimisation des données
 - [x] Module réseaux sociaux : liens déclarés et vérifiés, sans collecte de publications

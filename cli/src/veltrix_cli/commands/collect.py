@@ -13,8 +13,8 @@ from veltrix_cli.errors import ConfigError, VeltrixError
 from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
 from veltrix_cli.paths import evidence_dir, keys_dir
-from veltrix_cli.plugins.registry import discover
-from veltrix_cli.services import collection, files, investigations, seals
+from veltrix_cli.plugins.registry import PluginInfo, discover
+from veltrix_cli.services import collection, files, investigations, presets, seals
 from veltrix_cli.services.collection import CollectionRefused, RunResult
 
 HELP = _(
@@ -35,6 +35,15 @@ def _timestamp(state: context.AppContext, seal: str) -> dict[str, object]:
         if hint:
             state.output.detail(hint)
         return {"seal": seal, "status": "failed", "detail": exc.message}
+
+
+def _preset_plugins(state: context.AppContext, preset: str | None, found: list[PluginInfo]) -> set[str] | None:
+    """The plugins a preset selects, or None without a preset."""
+    if preset is None:
+        return None
+    allowed = presets.resolve(presets.find(preset, state.settings.profile.presets), found)
+    state.output.detail(_("Preset {name}: {plugins}").format(name=preset, plugins=", ".join(sorted(allowed)) or "—"))
+    return allowed
 
 
 @handle_errors
@@ -58,6 +67,10 @@ def collect(
     plugins: Annotated[
         list[str] | None, typer.Option("--plugin", "-p", help=_("Only this plugin, e.g. dns-records. Repeatable."))
     ] = None,
+    preset: Annotated[
+        str | None,
+        typer.Option("--preset", help=_("Only the plugins of this preset, e.g. threat. See `veltrix presets list`.")),
+    ] = None,
 ) -> None:
     state = context.get(ctx)
     database = state.database
@@ -65,7 +78,9 @@ def collect(
         item = investigations.show(session, require_ref(ref))
         added = {f.sha256: f.media_type for f in files.list_files(session, item.ref)}
     found, _failures = discover(state.settings.profile.plugins.disabled)
-    missing = collection.unconfigured(found, lambda name: bool(state.settings.secret(name)))
+    allowed = _preset_plugins(state, preset, found)
+    considered = found if allowed is None else [p for p in found if p.name in allowed]
+    missing = collection.unconfigured(considered, lambda name: bool(state.settings.secret(name)))
     for name in plugins or []:
         if name in missing:
             raise ConfigError(
@@ -88,6 +103,7 @@ def collect(
             modules=modules or [],
             names=plugins or [],
             files=added,
+            allowed=allowed,
         )
     except CollectionRefused as exc:
         collection.record_refusal(database, item.ref, exc.code)
@@ -99,7 +115,7 @@ def collect(
         else _("Passive collection for {ref}: {runs} run(s) on {targets} target(s)")
     )
     state.output.info(template.format(ref=item.ref, runs=len(pairs), targets=len({t for _p, t in pairs})))
-    if skipped := collection.skipped_direct(item, found):
+    if skipped := collection.skipped_direct(item, considered):
         state.output.detail(
             _("Skipped, the scope authorizes passive collection only: {plugins}").format(plugins=", ".join(skipped))
         )
@@ -119,6 +135,7 @@ def collect(
             on_result=progress,
             evidence_dir=evidence_dir() if state.settings.profile.store_evidence else None,
             files_dir=evidence_dir(),
+            preset=preset,
         )
     finally:
         runtime.close()

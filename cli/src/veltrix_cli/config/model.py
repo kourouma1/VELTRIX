@@ -11,6 +11,8 @@ Language = Literal["auto", "en", "fr"]
 SecretStore = Literal["auto", "keyring", "file"]
 SecretName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{1,63}$")]
 ProfileName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
+PresetName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_-]{0,31}$")]
+ItemName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_.-]{0,63}$")]
 
 
 class NetworkSettings(BaseModel):
@@ -24,6 +26,16 @@ class PluginSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     disabled: list[str] = Field(default_factory=list)
+
+
+class Preset(BaseModel):
+    """A named choice of collection modules and plugins (`collect --preset NAME`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    description: str = Field(default="", max_length=200)
+    modules: list[ItemName] = Field(default_factory=list, max_length=20)
+    plugins: list[ItemName] = Field(default_factory=list, max_length=100)
 
 
 class Profile(BaseModel):
@@ -41,6 +53,7 @@ class Profile(BaseModel):
     tsa_url: str | None = None
     network: NetworkSettings = Field(default_factory=NetworkSettings)
     plugins: PluginSettings = Field(default_factory=PluginSettings)
+    presets: dict[PresetName, Preset] = Field(default_factory=dict)
     # Where `config secret set` stores a value: the system keyring (auto: when one is usable) or this file.
     secret_store: SecretStore = "auto"  # noqa: S105  # nosec B105 - a store name, not a secret
     secrets: dict[SecretName, str] = Field(default_factory=dict)  # file store, owner-only file

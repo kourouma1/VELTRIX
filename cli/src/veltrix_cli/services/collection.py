@@ -10,7 +10,7 @@ import dataclasses
 import logging
 import re
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -136,8 +136,12 @@ def plan(
     modules: Sequence[str] = (),
     names: Sequence[str] = (),
     files: Mapping[str, str] | None = None,
+    allowed: Collection[str] | None = None,
 ) -> list[tuple[PluginInfo, Target]]:
     """Pairs (plugin, target) to run. Refuses targets outside the scope and unknown filters.
+
+    `allowed`, the plugins of a preset, narrows the choice like `modules` and `names`, except that
+    a direct plugin it holds is skipped on a passive scope instead of refusing the collection.
 
     `files` maps the SHA-256 of each file added to the investigation to its media type: files are
     targets too, for the local plugins that read their type.
@@ -160,6 +164,8 @@ def plan(
     for name in names:
         if name not in known_names:
             raise ValidationError("no installed plugin named '{name}'", name=name)
+    if allowed is not None:
+        enabled = [p for p in enabled if p.name in allowed]
     if modules:
         enabled = [p for p in enabled if p.module in modules]
     if names:
@@ -363,6 +369,7 @@ def run(
     on_result: ResultCallback | None = None,
     evidence_dir: Path | None = None,
     files_dir: Path | None = None,
+    preset: str | None = None,
 ) -> CollectionReport:
     """Run each (plugin, target) pair. With `evidence_dir`, raw responses are kept as evidence.
 
@@ -416,7 +423,8 @@ def run(
                 "plugins": sorted({info.name for info, _ in pairs}),
                 "methods": sorted({info.method for info, _ in pairs}),
                 "kinds": sorted({t.type.value for _, t in pairs}),
-            },
+            }
+            | ({"preset": preset} if preset else {}),
         )
     return report
 

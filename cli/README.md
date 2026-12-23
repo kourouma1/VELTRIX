@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.13.0.** This version provides:
+**Status: version 0.14.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
@@ -32,6 +32,7 @@ API server and no database server.
   verifiable at any time, and **sealed**: a signed, chained manifest of every hash, checkable
   on another machine, and **timestamped** by an RFC 3161 authority when you choose one;
 - **notes and hypotheses** of the analyst, kept apart from the facts;
+- **collection presets** (`collect --preset threat`, `discreet`…), built in or your own;
 - **reports** in JSON, Markdown and HTML, built from the stored data, and a **STIX 2.1 export**
   with a TLP marking, for MISP, OpenCTI and other threat intelligence platforms;
 - an interactive console with a start-up banner;
@@ -142,7 +143,8 @@ Errors are translated too, including the usage errors Typer prints itself ("No s
 | `veltrix version` | Version of the CLI and of Python. |
 | `veltrix doctor [--network]` | Checks Python, the configuration and its permissions, the data directory, the database schema and the plugins. |
 | `veltrix investigation create \| list \| show \| close \| delete` | Investigations and their authorized scope. |
-| `veltrix collect [REF] [-t TARGET] [-m MODULE] [-p PLUGIN]` | Passive collection inside the scope. |
+| `veltrix collect [REF] [-t TARGET] [-m MODULE] [-p PLUGIN] [--preset NAME]` | Passive collection inside the scope. |
+| `veltrix presets list \| show \| set \| remove` | Collection presets: named choices of modules and plugins. |
 | `veltrix observations list [REF] [--target] [--type] [--limit]` | Observed facts with their source. |
 | `veltrix runs list [REF]` | History of collection runs, failures included. |
 | `veltrix entities list [REF] [--type]` | Entities: the targets and what their observations point to. |
@@ -236,6 +238,7 @@ veltrix collect INV-0001 -t www.example.net      # one target, covered by *.exam
 veltrix collect INV-0001 -m email                # only the plugins of one module
 veltrix -v collect INV-0001 -p dns-records       # one plugin, with progress
 veltrix collect INV-0002 -m technology           # direct: needs a scope created with --allow-direct
+veltrix collect INV-0001 --preset discreet       # a preset: no lookup service receives the targets
 ```
 
 1. **The investigation must be active.**
@@ -266,7 +269,37 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
      and 1.
 6. **An observation seen again is not duplicated.** Its `last_seen_at` and `valid_until` move.
 7. **One audit event per collection** records the number of runs, failures and observations,
-   the plugins, the methods and the target kinds, without the target values.
+   the plugins, the methods, the target kinds and the preset, without the target values.
+
+### Presets
+
+A preset is a named choice of modules and plugins, so that you do not repeat `-m` and `-p` on
+every collection.
+
+| Preset | Runs |
+|---|---|
+| `infrastructure` | modules domain, ip, email and technology (direct plugins only if the scope allows them) |
+| `threat` | module threat (public lists, GreyNoise, URLhaus, ThreatFox) and Shodan InternetDB |
+| `identity` | modules people and social |
+| `files` | modules image, geo and document: the files added to the investigation |
+| `quick` | `dns-records`, `rdap-domain`, `rdap-ip`, `reverse-dns`, `email-auth`: fast, no API key |
+| `discreet` | DNS, the registries (RDAP), threat lists compared locally, offline file analysis: **no lookup service receives the targets** (no crt.sh, GreyNoise, Shodan, abuse.ch or account platforms) |
+
+```sh
+veltrix presets list
+veltrix presets show threat                      # the installed plugins it selects
+veltrix presets set mail -m email -p dns-records -d "Mail configuration"
+veltrix collect INV-0001 --preset mail
+veltrix presets remove mail
+```
+
+- A preset **narrows** a collection, it never widens it: targets stay inside the scope, and a
+  direct plugin in a preset is skipped on a passive scope instead of refusing the collection.
+- `-t`, `-m` and `-p` still apply on top of a preset.
+- Your presets are kept in the active configuration profile. They cannot take the name of a
+  built-in preset, and a module or plugin that does not exist is refused, when the preset is
+  saved and again when it is used (a plugin removed since then).
+- Plugins of a preset that need a missing secret are skipped and named, as without a preset.
 
 ### Built-in plugins
 
