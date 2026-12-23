@@ -25,7 +25,7 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.12.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
+> La version 0.13.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats) et compare les cibles à des **listes publiques de menaces**
 > (Tor, Feodo Tracker, Spamhaus DROP, OpenPhish) sans les envoyer à leurs mainteneurs, et interroge URLhaus et
 > ThreatFox (abuse.ch) avec votre clé gratuite. Elle cherche aussi les **comptes publics** portant un pseudonyme sur dix
@@ -33,7 +33,8 @@
 > jamais collecter de publications). Si le périmètre l'autorise, elle identifie aussi les
 > **technologies web** et lit le **certificat TLS** d'un site par une requête ordinaire. Elle conserve chaque réponse
 > brute comme **preuve** avec son empreinte SHA-256 et la **scelle** (manifeste signé, chaîné et, si vous le souhaitez, **horodaté par une autorité RFC 3161**), relie les entités entre elles, garde les **notes et hypothèses**
-> de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML. Elle analyse aussi, **hors ligne
+> de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML, ainsi qu'un **export STIX 2.1**
+> (faits observés seulement, marquage TLP) lisible par MISP, OpenCTI et les autres plateformes de renseignement. Elle analyse aussi, **hors ligne
 > et dans un processus isolé**, les **images et documents** que l'analyste lui confie (métadonnées EXIF, position GPS,
 > métadonnées PDF et Office).
 
@@ -103,7 +104,7 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.12.0 · VELTRIX OSINT                                ]
+       =[ veltrix v0.13.0 · VELTRIX OSINT                                ]
 + -- --=[ 18 plugins · 12/12 modules disponibles                         ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
@@ -143,6 +144,7 @@ veltrix collect INV-0001 -m image -m geo -m document   # analyse hors ligne, pro
 veltrix relations list INV-0001 --kind inferred        # ex. shares_author, à vérifier
 veltrix hypothesis set H-0001 -s supported -r "Mêmes serveurs de noms (EV-000006)"
 veltrix report INV-0001 -f rapport.html       # ou -F md, -F json
+veltrix report INV-0001 -F stix --tlp green -f lot.json   # partage STIX 2.1, marqué TLP:GREEN
 veltrix audit list
 veltrix --lang fr --help                      # aide en français
 ```
@@ -158,7 +160,7 @@ Les données sortent sur stdout (tableau ou JSON) et les messages sur stderr.
 | `veltrix entities list` / `veltrix relations list` | Entités, relations observées et inférées, export Graphviz (`--dot`) |
 | `veltrix evidence …` | Preuves : liste, détail, export, vérification des empreintes, scellés signés |
 | `veltrix note …` / `veltrix hypothesis …` | Notes et hypothèses de l'analyste |
-| `veltrix report` | Rapport HTML, Markdown ou JSON à partir des données stockées |
+| `veltrix report` | Rapport HTML, Markdown ou JSON, ou lot STIX 2.1, à partir des données stockées |
 | `veltrix investigation …` | Investigations et périmètre autorisé |
 | `veltrix plugins …` / `veltrix modules …` | Plugins (dont `check` pour tester les sources) et domaines de renseignement |
 | `veltrix audit list` | Journal d'audit |
@@ -291,6 +293,7 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Module menaces : listes publiques comparées en local, réputation IP (GreyNoise, Shodan InternetDB)
 - [x] Sources de menaces à clé d'API : URLhaus et ThreatFox (abuse.ch)
 - [ ] Autres sources à clé (AlienVault OTX, VirusTotal)
+- [x] Export STIX 2.1 avec marquage TLP (faits observés seulement, sans indicateurs ni inférences)
 - [x] Module personnes : présence d'un pseudonyme sur dix plateformes, avec minimisation des données
 - [x] Module réseaux sociaux : liens déclarés et vérifiés, sans collecte de publications
 - [ ] Mode connecté à l'API VELTRIX

@@ -13,10 +13,11 @@ from veltrix_cli.i18n import _
 from veltrix_cli.paths import tsa_roots_dir
 from veltrix_cli.services import report as service
 from veltrix_cli.services.report import ReportFormat
+from veltrix_cli.services.stix import Tlp
 
 HELP = _(
-    "Generate an investigation report (JSON, Markdown or HTML) from the stored data only: scope, runs, "
-    "observed facts, entities, and relations, with inferred ones kept apart."
+    "Generate an investigation report (JSON, Markdown, HTML or a STIX 2.1 bundle) from the stored data only: "
+    "scope, runs, observed facts, entities, and relations, with inferred ones kept apart."
 )
 
 
@@ -30,10 +31,14 @@ def report(
         typer.Option("--file", "-f", help=_("Write to this file (owner-only permissions). Default: standard output.")),
     ] = None,
     force: Annotated[bool, typer.Option("--force", help=_("Replace the file if it exists."))] = False,
+    tlp: Annotated[
+        Tlp,
+        typer.Option("--tlp", help=_("TLP marking of a STIX bundle: who may receive it. Ignored by other formats.")),
+    ] = Tlp.AMBER,
 ) -> None:
     state = context.get(ctx)
     with state.database.session() as session:
-        result = service.generate(session, require_ref(ref), fmt, tsa_roots_dir())
+        result = service.generate(session, require_ref(ref), fmt, tsa_roots_dir(), tlp)
     if file is None:
         sys.stdout.write(result.text)
         return

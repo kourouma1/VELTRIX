@@ -28,6 +28,7 @@ from veltrix_cli.services import (
     investigations,
     observations,
     seals,
+    stix,
     timestamps,
 )
 from veltrix_cli.services.annotations import Kind
@@ -40,6 +41,7 @@ class ReportFormat(StrEnum):
     JSON = "json"
     MARKDOWN = "md"
     HTML = "html"
+    STIX = "stix"
 
 
 @dataclass(frozen=True)
@@ -388,20 +390,27 @@ def to_html(data: dict[str, Any]) -> str:
 # -- output -----------------------------------------------------------------------------------
 
 
-def generate(session: Session, ref: str, fmt: ReportFormat, tsa_roots: Path | None = None) -> Report:
+def generate(
+    session: Session,
+    ref: str,
+    fmt: ReportFormat,
+    tsa_roots: Path | None = None,
+    tlp: stix.Tlp = stix.Tlp.AMBER,
+) -> Report:
     data = build(session, ref, tsa_roots=tsa_roots)
     if fmt is ReportFormat.JSON:
         text = to_json(data) + "\n"
     elif fmt is ReportFormat.MARKDOWN:
         text = to_markdown(data)
+    elif fmt is ReportFormat.STIX:
+        text = stix.to_stix(data, tlp)
     else:
         text = to_html(data)
-    audit.record(
-        session,
-        "report.generate",
-        object_ref=data["investigation"]["ref"],
-        details={"format": fmt.value, **{k: v for k, v in data["summary"].items() if k != "runs_by_status"}},
-    )
+    details: dict[str, object] = {"format": fmt.value}
+    if fmt is ReportFormat.STIX:
+        details["tlp"] = tlp.value
+    details.update({k: v for k, v in data["summary"].items() if k != "runs_by_status"})
+    audit.record(session, "report.generate", object_ref=data["investigation"]["ref"], details=details)
     return Report(data, text, fmt)
 
 

@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.12.0.** This version provides:
+**Status: version 0.13.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
@@ -32,7 +32,8 @@ API server and no database server.
   verifiable at any time, and **sealed**: a signed, chained manifest of every hash, checkable
   on another machine, and **timestamped** by an RFC 3161 authority when you choose one;
 - **notes and hypotheses** of the analyst, kept apart from the facts;
-- **reports** in JSON, Markdown and HTML, built from the stored data;
+- **reports** in JSON, Markdown and HTML, built from the stored data, and a **STIX 2.1 export**
+  with a TLP marking, for MISP, OpenCTI and other threat intelligence platforms;
 - an interactive console with a start-up banner;
 - help, messages and errors in English and French.
 
@@ -152,7 +153,7 @@ Errors are translated too, including the usage errors Typer prints itself ("No s
 | `veltrix file add PATH [-i REF] \| list [REF]` | Images and documents added to an investigation, analysed by `collect`. |
 | `veltrix note add \| list \| remove` | Notes of the analyst. |
 | `veltrix hypothesis add \| list \| set \| remove` | Hypotheses of the analyst, with a status and a reason. |
-| `veltrix report [REF] [-F html\|md\|json] [-f FILE] [--force]` | Investigation report from the stored data. |
+| `veltrix report [REF] [-F html\|md\|json\|stix] [--tlp LEVEL] [-f FILE] [--force]` | Investigation report, or STIX 2.1 bundle, from the stored data. |
 | `veltrix modules list \| info` | The 12 intelligence domains and the plugins that provide them. |
 | `veltrix plugins list \| info \| check \| enable \| disable` | Installed plugins. `check` runs their health check and can contact their sources. |
 | `veltrix audit list [--limit N] [--action A] [--ref INV-0001]` | Local audit trail, newest first. |
@@ -626,6 +627,7 @@ veltrix hypothesis list INV-0001 --status open
 veltrix report INV-0001 -f report.html          # HTML (default)
 veltrix report INV-0001 -F md -f report.md      # Markdown
 veltrix report INV-0001 -F json | jq .summary   # JSON on stdout
+veltrix report INV-0001 -F stix --tlp green -f bundle.json   # STIX 2.1, TLP:GREEN
 ```
 
 A report holds only stored data:
@@ -651,6 +653,32 @@ Safety of the files:
 - **Audit.** Each report writes a `report.generate` event with the format and the counts.
 
 There is no PDF output: open the HTML report in a browser and print it to PDF.
+
+### STIX 2.1 export
+
+`-F stix` writes a STIX 2.1 bundle, the exchange format of threat intelligence platforms (MISP,
+OpenCTI and others). It is built from the same stored data as the reports, with the same file
+protections and audit (the TLP level is recorded too).
+
+| VELTRIX | STIX |
+|---|---|
+| domain, IP, URL and profile, email, username, file | `domain-name`, `ipv4-addr` / `ipv6-addr`, `url`, `email-addr`, `user-account`, `file` (SHA-256) |
+| malware family, CVE | `malware` (family), `vulnerability` |
+| observed facts on an entity | one `observed-data`, every fact kept in `x_veltrix_facts` (source, URL, method, confidence 0-100 and its reason, dates) |
+| evidence | external references of that `observed-data`: EV reference, SHA-256, source URL when it is https |
+| observed relation | `relationship` (`resolves_to` becomes `resolves-to`), with its confidence and reason |
+| investigation | a `grouping`, attributed to the `VELTRIX OSINT CLI` identity |
+
+- Observable ids are the deterministic ones of the specification: another tool exporting
+  `example.org` gives the same `domain-name` id, so platforms merge them.
+- Every object carries the TLP 1.0 marking given with `--tlp white|green|amber|red`
+  (TLP:AMBER by default).
+- **Not exported**: inferred relations, hypotheses and notes (leads and analyst words, not
+  facts), the owner and purpose of the investigation, and entities with no STIX equivalent
+  (registrars, networks…), counted in the grouping description.
+- **No indicators.** A listing in a threat feed is exported as the fact it is, never as an
+  `indicator` asserting malice: deciding to block is the receiving analyst's call.
+- The bundles are checked in the tests with the reference `stix2` library.
 
 ### Network policy
 
@@ -875,6 +903,8 @@ placeholders.
 - **Direct plugins** look at the home page of a domain only (no URL targets yet) and at one
   certificate. Technology detection relies on a small built-in set of signatures: many
   technologies are not recognized, and a detection is a clue, not a proof.
+- **STIX.** Checked with the `stix2` library, not yet imported into MISP or OpenCTI. Facts are
+  kept in a custom property that other platforms show as raw data, not as their own objects.
 - **Not implemented yet:**
   - PDF reports (print the HTML report instead);
   - a connected mode (API) and workers: everything runs locally and in sequence.
