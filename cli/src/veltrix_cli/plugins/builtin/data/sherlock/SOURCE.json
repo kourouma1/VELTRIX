@@ -1,0 +1,9 @@
+{
+  "project": "Sherlock",
+  "homepage": "https://github.com/sherlock-project/sherlock",
+  "file": "sherlock_project/resources/data.json",
+  "commit": "d8fff1a3f107366b12cccfea9ae72827ffc6787e",
+  "sha256": "32046aa57698b051c99863a694d5773af83686e7505a63476ea0b96ead7c5e8a",
+  "retrieved": "2026-12-23",
+  "license": "MIT, Copyright (c) 2019 Sherlock Project (see LICENSE in this folder)"
+}

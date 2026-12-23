@@ -1,6 +1,6 @@
 [project]
 name = "veltrix-osint-cli"
-version = "0.17.0"
+version = "0.18.0"
 description = "VELTRIX OSINT command-line interface: passive, authorized open-source intelligence."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -49,6 +49,7 @@ threatfox = "veltrix_cli.plugins.builtin.threatfox:ThreatFoxPlugin"
 otx = "veltrix_cli.plugins.builtin.otx:OtxPlugin"
 virustotal = "veltrix_cli.plugins.builtin.virustotal:VirusTotalPlugin"
 username-presence = "veltrix_cli.plugins.builtin.accounts:UsernamePresencePlugin"
+username-sites = "veltrix_cli.plugins.builtin.username_sites:UsernameSitesPlugin"
 identity-links = "veltrix_cli.plugins.builtin.social_links:IdentityLinksPlugin"
 
 [dependency-groups]

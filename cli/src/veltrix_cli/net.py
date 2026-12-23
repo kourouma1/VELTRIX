@@ -43,6 +43,9 @@ FEED_ACCEPT = "text/plain, application/json;q=0.9, */*;q=0.5"
 MAX_FEED_AGE = timedelta(hours=24)  # no plugin may reuse a copy older than this
 # Headers a caller may not set on a POST: the client decides them.
 RESERVED_HEADERS = frozenset({"host", "content-type", "content-length", "accept", "user-agent", "cookie", "connection"})
+# The only headers a caller may add to a page of a source: they change the language or the kind of
+# answer, never who asks. Values come from site rules (untrusted data) and are checked.
+PAGE_HEADERS = frozenset({"accept-language", "x-requested-with", "referer", "sec-fetch-mode"})
 REDIRECT_CODES = {301, 302, 303, 307, 308}
 # Sources whose free quota is lower than one request a second: their requests are spaced further.
 HOST_INTERVALS: dict[str, float] = {"www.virustotal.com": 15.0}  # 4 requests a minute on a free key
@@ -117,6 +120,17 @@ class HttpClient(Protocol):
         allow_host: AllowHost | None = None,
     ) -> HttpResponse: ...
 
+    def get_source_page(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+        follow_redirects: bool = True,
+        headers: Mapping[str, str] | None = None,
+    ) -> HttpResponse: ...
+
     def get_feed(
         self,
         url: str,
@@ -182,12 +196,7 @@ class SafeHttpClient:
         self._client.close()
 
     def _pace(self, host: str) -> None:
-        interval = max(self._min_interval, HOST_INTERVALS.get(host, 0.0))
-        with self._lock:
-            wait = self._last.get(host, -1e9) + interval - time.monotonic()
-            if wait > 0:
-                self._sleep(wait)
-            self._last[host] = time.monotonic()
+        _reserve(self._lock, self._last, host, max(self._min_interval, HOST_INTERVALS.get(host, 0.0)), self._sleep)
 
     def get_json(
         self,
@@ -230,6 +239,34 @@ class SafeHttpClient:
         Nothing is parsed or executed here: `data` stays None and the body is untrusted bytes.
         """
         return self._fetch(url, PAGE_ACCEPT, max_bytes, timeout, allow_host)
+
+    def get_source_page(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+        follow_redirects: bool = True,
+        headers: Mapping[str, str] | None = None,
+    ) -> HttpResponse:
+        """GET a public page of a third-party source (a profile page), as a visitor would.
+
+        Unlike `get_page`, a body larger than `max_bytes` is cut there instead of refused: only its
+        beginning is needed to recognize the page. Without `follow_redirects`, a 3xx comes back as
+        it is. Only the harmless `PAGE_HEADERS` may be added. Nothing is parsed or executed here.
+        """
+        return self._fetch(
+            url,
+            PAGE_ACCEPT,
+            max_bytes,
+            timeout,
+            allow_host,
+            _page_headers(headers),
+            credential=False,
+            follow=follow_redirects,
+            partial=True,
+        )
 
     def get_feed(
         self,
@@ -308,7 +345,13 @@ class SafeHttpClient:
         timeout: float | None,
         allow_host: AllowHost | None,
         extra: Mapping[str, str] | None = None,
+        *,
+        credential: bool = True,
+        follow: bool = True,
+        partial: bool = False,
     ) -> HttpResponse:
+        """One GET, redirects checked hop by hop. `extra` headers are a credential unless told
+        otherwise, and a credential never follows a redirect."""
         limit = min(max_bytes or self._max_bytes, MAX_BYTES_CEILING)
         wait = min(timeout, 120.0) if timeout else None
         for _ in range(MAX_REDIRECTS + 1):
@@ -320,7 +363,7 @@ class SafeHttpClient:
                 with self._client.stream(
                     "GET", url, headers={**(extra or {}), "Accept": accept}, timeout=wait or self._client.timeout
                 ) as response:
-                    if response.status_code in REDIRECT_CODES and extra:  # a credential never follows a redirect
+                    if response.status_code in REDIRECT_CODES and ((extra and credential) or not follow):
                         return HttpResponse(url, response.status_code, None, b"", None, _headers(response))
                     if response.status_code in REDIRECT_CODES:
                         location = response.headers.get("location")
@@ -331,7 +374,7 @@ class SafeHttpClient:
                             return HttpResponse(url, response.status_code, None, b"", None, _headers(response))
                         url = following
                         continue
-                    body = self._read(response, limit)
+                    body = self._read(response, limit, partial=partial)
             except httpx.TimeoutException as exc:
                 raise NetworkError(f"{host} did not answer in time") from exc
             except httpx.HTTPError as exc:
@@ -341,13 +384,16 @@ class SafeHttpClient:
         raise NetworkError(f"too many redirects (more than {MAX_REDIRECTS})")
 
     @staticmethod
-    def _read(response: httpx.Response, limit: int) -> bytes:
+    def _read(response: httpx.Response, limit: int, *, partial: bool = False) -> bytes:
         chunks: list[bytes] = []
         size = 0
         for chunk in response.iter_bytes():
-            size += len(chunk)
-            if size > limit:
+            if size + len(chunk) > limit:
+                if partial:
+                    chunks.append(chunk[: limit - size])
+                    break
                 raise NetworkError(f"response larger than {limit} bytes refused")
+            size += len(chunk)
             chunks.append(chunk)
         return b"".join(chunks)
 
@@ -411,6 +457,29 @@ def _write_private(path: Path, content: bytes) -> None:
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
+
+
+def _reserve(
+    lock: threading.Lock, last: dict[str, float], host: str, interval: float, sleep: Callable[[float], None]
+) -> None:
+    """Take the next free slot for a host, then wait for it outside the lock: a slow host never
+    holds back the requests to other hosts made in parallel."""
+    with lock:
+        start = max(time.monotonic(), last.get(host, -1e9) + interval)
+        last[host] = start
+    wait = start - time.monotonic()
+    if wait > 0:
+        sleep(wait)
+
+
+def _page_headers(headers: Mapping[str, str] | None) -> dict[str, str]:
+    """Extra headers of a source page: only the harmless ones, short, on one line."""
+    extra = dict(headers or {})
+    if any(name.lower() not in PAGE_HEADERS for name in extra):
+        raise NetworkError("refused: only Accept-Language, X-Requested-With, Referer and Sec-Fetch-Mode may be set")
+    if any(len(value) > 300 or "\r" in value or "\n" in value for value in extra.values()):
+        raise NetworkError("refused: a header value must be one short line")
+    return extra
 
 
 def _checked(headers: Mapping[str, str] | None) -> dict[str, str]:
@@ -508,11 +577,7 @@ class SafeTlsClient:
         self._lock = threading.Lock()
 
     def _pace(self, host: str) -> None:
-        with self._lock:
-            wait = self._last.get(host, -1e9) + self._min_interval - time.monotonic()
-            if wait > 0:
-                self._sleep(wait)
-            self._last[host] = time.monotonic()
+        _reserve(self._lock, self._last, host, self._min_interval, self._sleep)
 
     def _public_address(self, host: str) -> str:
         """Resolve once, refuse unless every address is public, and return the one to connect to."""

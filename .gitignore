@@ -23,6 +23,8 @@ blob-report/
 
 # Investigation data and evidence must never be committed
 data/
+# ...but the site rules bundled with the CLI are source data, not investigation data
+!cli/src/veltrix_cli/plugins/builtin/data/
 evidence/
 *.sqlite
 *.db

@@ -39,6 +39,8 @@ class FakeHttp:
     posted: dict[tuple[str, bytes], tuple[int, Any]] = field(default_factory=dict)  # answers of post
     sent: list[tuple[str, bytes, dict[str, str]]] = field(default_factory=list)  # every POST, headers included
     got: list[dict[str, str]] = field(default_factory=list)  # the extra headers of every get_json
+    sources: dict[str, HttpResponse] = field(default_factory=dict)  # answers of get_source_page
+    source_calls: list[tuple[str, bool, dict[str, str]]] = field(default_factory=list)  # url, follow, headers
 
     def get_json(self, url: str, *, headers: dict[str, str] | None = None, **_limits: object) -> HttpResponse:
         self.asked.append(url)
@@ -61,6 +63,15 @@ class FakeHttp:
         if url not in self.feeds:
             raise NetworkError(f"unexpected URL {url}")
         return self.feeds[url]
+
+    def get_source_page(
+        self, url: str, *, follow_redirects: bool = True, headers: dict[str, str] | None = None, **_limits: object
+    ) -> HttpResponse:
+        self.asked.append(url)
+        self.source_calls.append((url, follow_redirects, dict(headers or {})))
+        if url not in self.sources:
+            raise NetworkError(f"unexpected URL {url}")
+        return self.sources[url]
 
     def get_page(self, url: str, **_limits: object) -> HttpResponse:
         self.asked.append(url)

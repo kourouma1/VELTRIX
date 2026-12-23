@@ -11,11 +11,13 @@ in the `evidence` table: plugin, run, URL or DNS query, status, type, size, retr
 - Nothing here is sent anywhere. Exports are written on request, to a file, and audited.
 """
 
+import dataclasses
 import hashlib
 import logging
 import os
 import re
 import tempfile
+import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -36,6 +38,7 @@ from veltrix_cli.storage.sequences import next_number
 
 log = logging.getLogger("veltrix.evidence")
 MAX_ITEMS_PER_RUN = 50
+MAX_ITEMS_CEILING = 2000  # a plugin asking many sources may keep more, if each answer is small
 MAX_BYTES_PER_RUN = 30_000_000
 _REF = re.compile(r"^(?:EV-)?(\d{1,9})$", re.IGNORECASE)
 _SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -57,18 +60,22 @@ class RawResponse:
 
 @dataclass
 class Recorder:
-    """Collects the raw responses of one run, within limits."""
+    """Collects the raw responses of one run, within limits. Plugins may call in parallel."""
 
     items: list[RawResponse] = field(default_factory=list)
     size: int = 0
     dropped: int = 0
+    max_items: int = MAX_ITEMS_PER_RUN
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def add(self, item: RawResponse) -> None:
-        if len(self.items) >= MAX_ITEMS_PER_RUN or self.size + len(item.body) > MAX_BYTES_PER_RUN:
-            self.dropped += 1
-            return
-        self.items.append(item)
-        self.size += len(item.body)
+        with self._lock:
+            limit = min(self.max_items, MAX_ITEMS_CEILING)
+            if len(self.items) >= limit or self.size + len(item.body) > MAX_BYTES_PER_RUN:
+                self.dropped += 1
+                return
+            self.items.append(item)
+            self.size += len(item.body)
 
 
 def _sha256(data: bytes) -> str:
@@ -189,6 +196,41 @@ class RecordingHttp:
         response = self._inner.get_page(url, max_bytes=max_bytes, timeout=timeout, allow_host=allow_host)
         original = http_message(response, redact_cookies=False)
         stored = http_message(response, redact_cookies=True)
+        self._recorder.add(
+            RawResponse(
+                kind="http",
+                locator=clean_text(response.url, limit=2048),
+                status=response.status,
+                media_type="message/http",
+                body=stored,
+                original_sha256=_sha256(original),
+                redacted=stored != original,
+                retrieved_at=datetime.now(UTC),
+            )
+        )
+        return response
+
+    def get_source_page(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+        follow_redirects: bool = True,
+        headers: Mapping[str, str] | None = None,
+    ) -> HttpResponse:  # the page body goes through the plugin's redaction: profile pages are personal data
+        response = self._inner.get_source_page(
+            url,
+            max_bytes=max_bytes,
+            timeout=timeout,
+            allow_host=allow_host,
+            follow_redirects=follow_redirects,
+            headers=headers,
+        )
+        original = http_message(response, redact_cookies=False)
+        kept = dataclasses.replace(response, body=self._redact(response.url, response.body))
+        stored = http_message(kept, redact_cookies=True)
         self._recorder.add(
             RawResponse(
                 kind="http",

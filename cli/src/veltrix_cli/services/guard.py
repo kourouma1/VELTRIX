@@ -6,7 +6,9 @@ the declaration binding, whatever the plugin's code does:
 - a passive plugin may query third-party sources only: any request to a host of the scope is
   refused, and it gets no page fetching and no TLS client;
 - a direct plugin may also fetch pages from, and open TLS handshakes with, hosts of the scope,
-  and only those. It runs only when the scope authorizes direct contact.
+  and only those. It runs only when the scope authorizes direct contact;
+- any plugin may read a public page of a third-party source (a profile page), never one of a
+  host of the scope.
 
 Redirects are checked hop by hop by the HTTP client with the same rule.
 """
@@ -117,6 +119,28 @@ class ScopedHttp:
         if not self._in_scope(host):
             raise NetworkError(f"refused {host}: it is not a target of the scope")
         return self._inner.get_page(url, max_bytes=max_bytes, timeout=timeout, allow_host=self._in_scope)
+
+    def get_source_page(
+        self,
+        url: str,
+        *,
+        max_bytes: int | None = None,
+        timeout: float | None = None,
+        allow_host: AllowHost | None = None,
+        follow_redirects: bool = True,
+        headers: Mapping[str, str] | None = None,
+    ) -> HttpResponse:  # a page of a source is a third-party source: same rule as get_json
+        host = _host(url)
+        if not self._third_party(host):
+            raise NetworkError(f"refused {host}: it is a target, and sources are queried through third parties")
+        return self._inner.get_source_page(
+            url,
+            max_bytes=max_bytes,
+            timeout=timeout,
+            allow_host=self._third_party,
+            follow_redirects=follow_redirects,
+            headers=headers,
+        )
 
 
 class ScopedTls:

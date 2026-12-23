@@ -26,7 +26,7 @@ from veltrix_cli.plugins.base import Observation, Plugin, PluginContext
 from veltrix_cli.plugins.registry import PluginInfo
 from veltrix_cli.sanitize import clean_text
 from veltrix_cli.services import audit, evidence, files, investigations
-from veltrix_cli.services.evidence import Recorder, RecordingDns, RecordingHttp, RecordingTls
+from veltrix_cli.services.evidence import MAX_ITEMS_PER_RUN, Recorder, RecordingDns, RecordingHttp, RecordingTls
 from veltrix_cli.services.guard import guarded
 from veltrix_cli.storage.database import Database
 from veltrix_cli.storage.models import CollectionRunRow, InvestigationRow, ObservationRow
@@ -384,7 +384,11 @@ def run(
     for info, target in pairs:
         started = datetime.now(UTC)
         clock = time.monotonic()
-        recorder = Recorder() if evidence_dir is not None and target.type is not TargetType.FILE else None
+        recorder = (
+            Recorder(max_items=info.plugin_class.max_evidence_items if info.plugin_class else MAX_ITEMS_PER_RUN)
+            if evidence_dir is not None and target.type is not TargetType.FILE
+            else None
+        )
         context, error = context_for(info), None
         if target.type is TargetType.FILE:
             context, error = _with_file(database, context, files_dir, investigation_id, target.value)

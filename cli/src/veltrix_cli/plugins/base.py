@@ -104,6 +104,8 @@ class Plugin(ABC):
     # local: analysis of a file the analyst added (file targets only), with no network client.
     method: ClassVar[str] = "passive"
     media_types: ClassVar[tuple[str, ...]] = ()  # local plugins: the file types they read
+    # Raw responses kept as evidence per run (at most 2000). Raise it only when each one is small.
+    max_evidence_items: ClassVar[int] = 50
 
     @abstractmethod
     def validate(self, target: Target, context: PluginContext) -> None:

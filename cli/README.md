@@ -4,23 +4,27 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.17.0.** This version provides:
+**Status: version 0.18.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope, which can **change over time** (targets added or
   removed, end extended, direct contact allowed or withdrawn), each change with its reason, kept
   in a history that reports show;
 - the local audit trail;
-- **passive collection** with fifteen built-in plugins (DNS, RDAP domain, Certificate
+- **passive collection** with seventeen built-in plugins (DNS, RDAP domain, Certificate
   Transparency subdomains, reverse DNS, RDAP IP, email DNS configuration, threat lists, GreyNoise,
-  Shodan InternetDB, URLhaus, ThreatFox, AlienVault OTX, VirusTotal, usernames, declared links);
+  Shodan InternetDB, URLhaus, ThreatFox, AlienVault OTX, VirusTotal, usernames by API, usernames on
+  some 550 sites, declared links);
 - **threat intelligence**: public threat lists (Tor exits, Feodo Tracker, Spamhaus DROP,
   OpenPhish) compared **locally**, without sending the target, and two reputation services for
   IP addresses (GreyNoise community, Shodan InternetDB), all without an API key; with a free
   abuse.ch key, **URLhaus** and **ThreatFox** reports; with your keys, **AlienVault OTX** community
   reports and **VirusTotal** verdicts (lookups only, never a submission);
 - **people intelligence**: public accounts carrying a username on ten platforms, through their
-  public APIs, with data minimization (no names, biographies, avatars or locations kept);
+  public APIs, and on **some 550 more sites** from their profile pages, with the rules of the
+  Sherlock project, each rule checked against a known account and a made-up name before a result
+  is believed; with data minimization (no names, biographies, avatars or locations kept, and no
+  profile page stored);
 - **social intelligence**: the links an account holder declares on GitHub, Codeberg,
   mastodon.social and Keybase, and those the platform verified (Mastodon rel=me, Keybase proofs),
   without collecting any post;
@@ -400,6 +404,7 @@ veltrix presets remove mail
 | `otx` | threat | passive | ip, domain, url | AlienVault OTX community reports citing the target (`otx.pulse`: name, link, TLP, adversary, tags; at most 50), the malware families and ATT&CK techniques they cite (`otx.malware`, `otx.attack`, the 25 most cited, with the number of pulses), whether OTX holds the indicator for benign (`otx.benign`), or `otx.not_listed`. Needs `otx_api_key` |
 | `virustotal` | threat | passive | ip, domain, url | Engine verdicts at VirusTotal's last analysis (`virustotal.detections`: malicious, suspicious, harmless, undetected, link to the page), each flagging engine (`virustotal.engine`), vendor categories (`virustotal.category`), community score (`virustotal.reputation`), or `virustotal.not_found`. Lookups only. Needs `virustotal_api_key` |
 | `username-presence` | people | passive | username | An account with this name on GitHub, GitLab, Hacker News, Keybase, Docker Hub, Codeberg, mastodon.social, Bluesky (bsky.social), Lichess and Chess.com (`account.found`: profile URL, name as written, creation date, type, closed or not indexed), or none (`account.not_found`); `account.unchecked` for a platform that did not answer clearly |
+| `username-sites` | people | passive | username | An account with this name on some 550 sites, from their public profile pages with the rules of the Sherlock project (`account.found`: profile URL, site, rule that matched, confidence "low"), and one `account.search` summary: sites asked, found, absent, unclear (with the reasons) and unreliable rules |
 | `identity-links` | social | passive | username | Links declared on the accounts of a username: GitHub website, X account and social accounts, Codeberg website, mastodon.social profile fields, Keybase proofs. `social.profile_link` for a profile on a known platform (lower-cased, as `username-presence` writes it), `social.link` for any other page, with how it was verified (`declared`, `rel=me`, `keybase proof`) and every platform declaring it; `social.no_link`, `social.unchecked` |
 | `web-tech` | technology | direct | domain | Status and title of the home page, technologies (`web.technology`), protective headers present or absent (`web.security_header`), cookie names and attributes (`web.cookie`), a redirect it did not follow (`web.redirect`) |
 
@@ -498,6 +503,33 @@ veltrix presets remove mail
   kept), and an answer from an unexpected host is not stored. A Mastodon account that asks not to
   be indexed is marked so. Results are valid 7 days. A username target must be in the scope of an
   investigation, like any target: look up people only within an authorized, documented purpose.
+- **Usernames on many sites** (`username-sites`) use the site rules of the
+  [Sherlock project](https://github.com/sherlock-project/sherlock) (MIT licence), bundled with the
+  CLI at a pinned commit and checked by their SHA-256 when loaded. The rules are treated as
+  untrusted data: a rule that is not a plain HTTPS GET, has an invalid name pattern or misses its
+  error message is set aside and counted, and sites already covered by `username-presence` are
+  not asked twice. Sites marked as adult content are never asked. For each site whose rule
+  accepts the name:
+  - **Detection**, as Sherlock: an error code, an error message in the page, or a redirect
+    (redirects are then not followed).
+  - **Checking the rule first.** Before a result is believed, the rule is tried on the account it
+    gives as existing and on a name made up at random. A rule that misses the first or finds the
+    second is **unreliable** today: its result is not reported. These checks are kept 7 days in
+    the plugin's private cache, then made again.
+  - **Unclear, never absent**, when the answer is a bot protection page (Cloudflare, AWS WAF,
+    DataDome, PerimeterX, Imperva), a rate limit (429), a refusal (403 not in the rule), a server
+    error or a network failure.
+  - **Parallel**: 16 sites at a time, one request a second at most per site. A first run on a
+    name takes about two minutes (three requests per site), the next ones about one.
+  - **Minimization**: profile pages are personal data. Neither the observations nor the evidence
+    keep them: the evidence of each answer keeps its address, status, headers (cookie values
+    removed) and the hash of the original. Only the found accounts become observations, with
+    confidence "low": a page rule is weaker than an API, and the account is a lead to open and
+    check by hand.
+  - **Honest User-Agent**: requests carry `network.user_agent`, never a browser's. Some sites
+    block such clients: they come out unclear (about one site in five in a run on 2026-12-23).
+  - Maintainers update the list with `scripts/update_sherlock_sites.py COMMIT`, which downloads
+    that exact commit, validates it and shows the differences before writing anything.
 - **Declared links** (`identity-links`) come from the same public JSON APIs. **No post is ever
   collected**: reading what a person publishes would move from identity correlation to
   surveillance. A **declared** link is the holder's own statement, with confidence "medium". A
@@ -823,7 +855,11 @@ Plugins never open connections themselves. They receive guarded clients.
   more for a known large source, 20 MB at most);
 - public lists can be kept in the plugin's private directory for a while (a day at most), checked
   by hash before reuse;
-- at least one second between two requests to the same host;
+- at least one second between two requests to the same host; a wait for one host never holds
+  back requests to other hosts made in parallel;
+- a page of a third-party source (a profile page) may be read by any plugin, never a page of a
+  target; only its first bytes are read, and only `Accept-Language`, `X-Requested-With`,
+  `Referer` and `Sec-Fetch-Mode` may be added to the request;
 - proxy settings from the environment are ignored;
 - the User-Agent is `network.user_agent`.
 
@@ -1024,7 +1060,10 @@ placeholders.
 
 - **Collection coverage.** Domains, IPs and email addresses, plus image and document files added
   by the analyst, threat lists, IP reputation, usernames and their declared links. Posts are not
-  collected, by design. The people module only checks a username on ten platforms: no search by real name,
+  collected, by design. The people module checks a username through ten APIs and on some 550 sites by
+  their profile pages (rules from Sherlock, which can go stale: unreliable ones are set aside, not fixed;
+  adult sites and POST-based rules are left out; plugin options such as the number of parallel requests
+  cannot be set yet). No search by real name,
   no e-mail to account lookup, no custom Mastodon instances or Bluesky domains. Reddit refuses
   automated clients and is not covered.
 - **Files.** They are **not scanned for malware**: open the originals with care. The parsers are
