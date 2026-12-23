@@ -9,6 +9,8 @@ from veltrix_cli import context
 from veltrix_cli.commands._common import handle_errors, require_ref
 from veltrix_cli.commands._plugins_runtime import Runtime
 from veltrix_cli.commands.timestamps import stamp
+from veltrix_cli.domain.scope import parse_since
+from veltrix_cli.domain.targets import Target
 from veltrix_cli.errors import ConfigError, VeltrixError
 from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
@@ -46,6 +48,56 @@ def _preset_plugins(state: context.AppContext, preset: str | None, found: list[P
     return allowed
 
 
+def _skip_recent(
+    state: context.AppContext, ref: str, pairs: list[tuple[PluginInfo, Target]], since: str
+) -> list[tuple[PluginInfo, Target]]:
+    """Drop the pairs that succeeded since `since` (a duration or a date)."""
+    with state.database.session() as session:
+        done = collection.recent_successes(session, ref, parse_since(since))
+    kept = [(p, t) for p, t in pairs if (p.name, t.type.value, t.value) not in done]
+    state.output.info(_("Skipped, done since then: {count} run(s)").format(count=len(pairs) - len(kept)))
+    return kept
+
+
+def _seal(state: context.AppContext, ref: str, *, interrupted: bool) -> dict[str, object] | None:
+    """Seal the new evidence of `ref`, then timestamp it unless the collection was interrupted."""
+    if not state.settings.profile.store_evidence:
+        return None
+    with state.database.session() as session:
+        sealed = seals.seal(session, keys_dir(), ref, reason="collect", only_if_changed=True)
+    if sealed is None:
+        return None
+    state.output.detail(
+        _("{seal} sealed {items} piece(s) of evidence of {ref}").format(
+            seal=sealed.ref, items=sealed.items, ref=sealed.investigation
+        )
+    )
+    if state.settings.profile.tsa_url and not interrupted:
+        return _timestamp(state, sealed.ref)
+    return None
+
+
+def _missing_secrets(state: context.AppContext, considered: list[PluginInfo], asked: list[str]) -> dict[str, list[str]]:
+    """Plugins left out for want of a secret. Refuses a plugin asked for with -p whose secret is missing."""
+    missing = collection.unconfigured(considered, lambda name: bool(state.settings.secret(name)))
+    for name in asked:
+        if name in missing:
+            raise ConfigError(
+                "{plugin} needs the secret {secret}, which is not stored",
+                hint="Store it with `veltrix config secret set {secret}`.",
+                plugin=name,
+                secret=missing[name][0],
+            )
+    unset = {} if asked else missing  # with -p, the plugins not asked for would not run anyway
+    if unset:
+        state.output.info(
+            _("Skipped, a secret is missing: {plugins}").format(
+                plugins=", ".join(f"{name} ({', '.join(secrets)})" for name, secrets in sorted(unset.items()))
+            )
+        )
+    return dict(missing)
+
+
 @handle_errors
 def collect(
     ctx: typer.Context,
@@ -71,6 +123,19 @@ def collect(
         str | None,
         typer.Option("--preset", help=_("Only the plugins of this preset, e.g. threat. See `veltrix presets list`.")),
     ] = None,
+    jobs: Annotated[
+        int,
+        typer.Option(
+            "--jobs", "-j", min=1, max=16, help=_("Runs at the same time (two runs of one plugin never are).")
+        ),
+    ] = 4,
+    skip_recent: Annotated[
+        str | None,
+        typer.Option(
+            "--skip-recent",
+            help=_("Skip what succeeded since then, e.g. 2h after an interruption: a duration or a date."),
+        ),
+    ] = None,
 ) -> None:
     state = context.get(ctx)
     database = state.database
@@ -80,22 +145,7 @@ def collect(
     found, _failures = discover(state.settings.profile.plugins.disabled)
     allowed = _preset_plugins(state, preset, found)
     considered = found if allowed is None else [p for p in found if p.name in allowed]
-    missing = collection.unconfigured(considered, lambda name: bool(state.settings.secret(name)))
-    for name in plugins or []:
-        if name in missing:
-            raise ConfigError(
-                "{plugin} needs the secret {secret}, which is not stored",
-                hint="Store it with `veltrix config secret set {secret}`.",
-                plugin=name,
-                secret=missing[name][0],
-            )
-    unset = {} if plugins else missing  # with -p, the plugins not asked for would not run anyway
-    if unset:
-        state.output.info(
-            _("Skipped, a secret is missing: {plugins}").format(
-                plugins=", ".join(f"{name} ({', '.join(secrets)})" for name, secrets in sorted(unset.items()))
-            )
-        )
+    missing = _missing_secrets(state, considered, plugins or [])
     try:
         pairs = collection.plan(
             item,
@@ -109,6 +159,8 @@ def collect(
     except CollectionRefused as exc:
         collection.record_refusal(database, item.ref, exc.code)
         raise
+    if skip_recent:
+        pairs = _skip_recent(state, item.ref, pairs, skip_recent)
     direct = any(p.method == "direct" for p, _t in pairs)
     template = (
         _("Collection for {ref} (passive + direct): {runs} run(s) on {targets} target(s)")
@@ -127,6 +179,8 @@ def collect(
         state.output.detail(line + (f" ({result.error})" if result.error else ""))
 
     runtime = Runtime(state.settings)
+    interrupted = False
+    report = collection.CollectionReport(item.ref)
     try:
         report = collection.run(
             database,
@@ -137,21 +191,16 @@ def collect(
             evidence_dir=evidence_dir() if state.settings.profile.store_evidence else None,
             files_dir=evidence_dir(),
             preset=preset,
+            jobs=jobs,
         )
+    except KeyboardInterrupt:
+        interrupted = True  # the finished runs are stored: seal them before stopping
     finally:
         runtime.close()
-    stamped: dict[str, object] | None = None
-    if state.settings.profile.store_evidence:
-        with database.session() as session:
-            sealed = seals.seal(session, keys_dir(), item.ref, reason="collect", only_if_changed=True)
-        if sealed is not None:
-            state.output.detail(
-                _("{seal} sealed {items} piece(s) of evidence of {ref}").format(
-                    seal=sealed.ref, items=sealed.items, ref=sealed.investigation
-                )
-            )
-        if sealed is not None and state.settings.profile.tsa_url:
-            stamped = _timestamp(state, sealed.ref)
+    stamped = _seal(state, item.ref, interrupted=interrupted)
+    if interrupted:
+        state.output.warning(_("Interrupted: the finished runs are kept. Resume with --skip-recent 1h."))
+        raise KeyboardInterrupt
 
     if state.output.json:
         state.output.data(report.as_dict() | ({"timestamp": stamped} if stamped else {}))

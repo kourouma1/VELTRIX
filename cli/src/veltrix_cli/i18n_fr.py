@@ -710,6 +710,18 @@ FR: dict[str, str] = {
     "its authority's root is not among the roots you trust": "la racine de son autorité ne fait pas partie des racines de confiance",
     "the signature or the certificate chain does not verify": "la signature ou la chaîne de certificats ne se vérifie pas",
     "valid": "valide",
+    # -- network robustness and parallel collection (0.19)
+    "collection interrupted": "collecte interrompue",
+    "Interrupted: the finished runs are kept. Resume with --skip-recent 1h.": (
+        "Interrompu : les exécutions terminées sont gardées. Reprenez avec --skip-recent 1h."
+    ),
+    "Runs at the same time (two runs of one plugin never are).": (
+        "Exécutions en même temps (jamais deux d'un même plugin)."
+    ),
+    "Skip what succeeded since then, e.g. 2h after an interruption: a duration or a date.": (
+        "Sauter ce qui a réussi depuis, par exemple 2h après une interruption : une durée ou une date."
+    ),
+    "Skipped, done since then: {count} run(s)": "Sautées, déjà faites depuis : {count} exécution(s)",
     # -- scope history (0.17)
     "Add targets to the scope, with a reason.": "Ajouter des cibles au périmètre, avec un motif.",
     "Also authorize direct contact: one ordinary HTTPS request and one TLS handshake per in-scope target. A reason is required.": "Autoriser aussi le contact direct : une requête HTTPS ordinaire et une poignée de main TLS par cible du périmètre. Un motif est obligatoire.",

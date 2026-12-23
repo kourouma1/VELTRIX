@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.18.0.** This version provides:
+**Status: version 0.19.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope, which can **change over time** (targets added or
@@ -33,6 +33,9 @@ API server and no database server.
 - **files**: images and documents the analyst adds to an investigation, kept as evidence and
   analysed **offline, in an isolated process** (image metadata, GPS position, PDF and Office
   document metadata);
+- **robust collection**: plugins run side by side (`--jobs`), a failing source is asked again
+  with a growing wait, each plugin has a time budget, and an interrupted collection keeps its
+  finished runs and resumes with `--skip-recent`;
 - the stored observations;
 - **entities and relations** computed from the observations, observed and inferred kept apart;
 - **evidence**: every raw response received from a source, kept with its SHA-256 hash and
@@ -320,6 +323,8 @@ veltrix collect INV-0001 -m email                # only the plugins of one modul
 veltrix -v collect INV-0001 -p dns-records       # one plugin, with progress
 veltrix collect INV-0002 -m technology           # direct: needs a scope created with --allow-direct
 veltrix collect INV-0001 --preset discreet       # a preset: no lookup service receives the targets
+veltrix collect INV-0001 -j 8                    # eight runs at the same time (default 4)
+veltrix collect INV-0001 --skip-recent 2h        # resume: skip what succeeded in the last 2 hours
 ```
 
 1. **The investigation must be active.**
@@ -349,8 +354,24 @@ veltrix collect INV-0001 --preset discreet       # a preset: no lookup service r
    - a source URL is kept only if it uses `https`, and a confidence only if it lies between 0
      and 1.
 6. **An observation seen again is not duplicated.** Its `last_seen_at` and `valid_until` move.
-7. **One audit event per collection** records the number of runs, failures and observations,
-   the plugins, the methods, the target kinds and the preset, without the target values.
+7. **One audit event per collection** records the number of runs planned and done, failures and
+   observations, the plugins, the methods, the target kinds and the preset, without the target
+   values. Its result is `success`, `partial` (some runs failed) or `interrupted`.
+8. **Plugins run side by side**, `--jobs` at a time (4 by default, 16 at most, 1 for one after
+   the other):
+   - one plugin is a chain: its targets run one after the other, so two runs of one plugin never
+     overlap and its own pacing holds;
+   - files are analysed first, one at a time;
+   - only the main thread writes to the database; each run is stored as soon as it ends, and the
+     report lists the runs in the planned order, whatever ended first.
+9. **Each plugin has a time budget** (5 minutes by default, 15 for `username-sites`, 30 at
+   most). Once it is used up, the plugin's next network call fails at once, so it ends quickly
+   with what it has and its run is marked failed. A plugin computing without any network call is
+   not stopped by it.
+10. **Ctrl+C stops the collection cleanly.** The running plugins fail at their next network call,
+    the finished runs are kept and sealed (not timestamped), the audit event says `interrupted`,
+    and the command exits with code 130. `--skip-recent 1h` then skips every pair (plugin,
+    target) that succeeded in the last hour: a duration (`30m`, `2h`, `1d`) or a date.
 
 ### Presets
 
@@ -857,6 +878,10 @@ Plugins never open connections themselves. They receive guarded clients.
   by hash before reuse;
 - at least one second between two requests to the same host; a wait for one host never holds
   back requests to other hosts made in parallel;
+- a **GET** that meets a dropped connection or a `429`, `502`, `503` or `504` answer is asked
+  again, `network.retries` times (2 by default, 5 at most), after 1 s, then 2 s, 4 s… or the wait
+  that `Retry-After` gives; an answer asking to wait more than 20 s is kept as it is. A timeout
+  is never retried (the source is slow, not down), and a POST is never sent twice;
 - a page of a third-party source (a profile page) may be read by any plugin, never a page of a
   target; only its first bytes are read, and only `Accept-Language`, `X-Requested-With`,
   `Referer` and `Sec-Fetch-Mode` may be added to the request;
@@ -914,6 +939,7 @@ fails if the file holds secrets and other users can read it.
 | `store_evidence` | `true`, `false` | `true` |
 | `tsa_url` | an `https://` timestamp authority (empty to reset) | none |
 | `network.timeout_seconds` | 0 to 120 | `10` |
+| `network.retries` | 0 to 5 | `2` |
 | `network.user_agent` | text | `VELTRIX-OSINT-CLI` |
 
 Environment variables:

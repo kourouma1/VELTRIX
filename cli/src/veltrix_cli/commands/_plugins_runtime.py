@@ -16,7 +16,9 @@ class Runtime:
     def __init__(self, settings: EffectiveSettings) -> None:
         network = settings.profile.network
         self.settings = settings
-        self.http = SafeHttpClient(timeout=network.timeout_seconds, user_agent=network.user_agent)
+        self.http = SafeHttpClient(
+            timeout=network.timeout_seconds, user_agent=network.user_agent, retries=network.retries
+        )
         self.dns = DnsClient(timeout=network.timeout_seconds)
         self.tls = SafeTlsClient(timeout=network.timeout_seconds)
 

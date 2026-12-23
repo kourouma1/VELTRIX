@@ -14,14 +14,17 @@ Redirects are checked hop by hop by the HTTP client with the same rule.
 """
 
 import dataclasses
-from collections.abc import Mapping
+import threading
+import time
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from pathlib import Path
+from typing import Any, cast
 from urllib.parse import urlsplit
 
 from veltrix_cli.domain.scope import Scope
 from veltrix_cli.errors import NetworkError
-from veltrix_cli.net import AllowHost, HttpClient, HttpResponse, TlsInfo, TlsProber
+from veltrix_cli.net import AllowHost, HttpClient, HttpResponse, Resolver, TlsInfo, TlsProber
 from veltrix_cli.plugins.base import PluginContext
 
 
@@ -163,4 +166,60 @@ def guarded(context: PluginContext, scope: Scope, method: str) -> PluginContext:
         context,
         http=ScopedHttp(context.http, scope, direct=direct) if context.http else None,
         tls=ScopedTls(context.tls, scope) if direct and context.tls else None,
+    )
+
+
+MAX_BUDGET = 1800.0  # seconds: no plugin may ask for more
+
+
+class Budget:
+    """The time a plugin may spend, and a stop asked by the analyst (Ctrl+C).
+
+    Python cannot stop a running plugin from outside. Every network call goes through this
+    check first: once the budget is used up or a stop is asked, the next call fails at once, so
+    the plugin ends quickly with what it has. A plugin that loops without any network call is
+    not stopped by it.
+    """
+
+    def __init__(
+        self, seconds: float, stop: threading.Event | None = None, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.seconds = max(1.0, min(seconds, MAX_BUDGET))
+        self._stop = stop or threading.Event()
+        self._clock = clock
+        self._started = clock()
+
+    def check(self) -> None:
+        if self._stop.is_set():
+            raise NetworkError("collection interrupted")
+        if self._clock() - self._started >= self.seconds:
+            raise NetworkError(f"time budget of {self.seconds:.0f} s used up")
+
+
+class _Bounded:
+    """Any client, with the budget checked before each call."""
+
+    def __init__(self, inner: object, budget: Budget) -> None:
+        self._inner = inner
+        self._budget = budget
+
+    def __getattr__(self, name: str) -> Any:
+        value = getattr(self._inner, name)
+        if not callable(value):
+            return value
+
+        def call(*args: Any, **kwargs: Any) -> Any:
+            self._budget.check()
+            return value(*args, **kwargs)
+
+        return call
+
+
+def bounded(context: PluginContext, budget: Budget) -> PluginContext:
+    """The same context, whose network clients refuse to work past the plugin's budget."""
+    return dataclasses.replace(
+        context,
+        http=cast(HttpClient, _Bounded(context.http, budget)) if context.http else None,
+        dns=cast(Resolver, _Bounded(context.dns, budget)) if context.dns else None,
+        tls=cast(TlsProber, _Bounded(context.tls, budget)) if context.tls else None,
     )

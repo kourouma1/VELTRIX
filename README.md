@@ -26,7 +26,7 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.18.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
+> La version 0.19.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats) et compare les cibles à des **listes publiques de menaces**
 > (Tor, Feodo Tracker, Spamhaus DROP, OpenPhish) sans les envoyer à leurs mainteneurs, et interroge URLhaus et
 > ThreatFox (abuse.ch), AlienVault OTX et VirusTotal avec vos clés. Elle cherche aussi les **comptes publics** portant un pseudonyme sur dix
@@ -37,7 +37,8 @@
 > de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML, ainsi qu'un **export STIX 2.1**
 > (faits observés seulement, marquage TLP) lisible par MISP, OpenCTI et les autres plateformes de renseignement. Elle analyse aussi, **hors ligne
 > et dans un processus isolé**, les **images et documents** que l'analyste lui confie (métadonnées EXIF, position GPS,
-> métadonnées PDF et Office).
+> métadonnées PDF et Office). Depuis la 0.19.0, la collecte lance plusieurs plugins **en parallèle**, réessaie une
+> source momentanément en panne, borne le temps de chaque plugin et **reprend** une collecte interrompue.
 
 ## Sommaire
 
@@ -106,7 +107,7 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.18.0 · VELTRIX OSINT                                ]
+       =[ veltrix v0.19.0 · VELTRIX OSINT                                ]
 + -- --=[ 21 plugins · 12/12 modules disponibles                         ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]

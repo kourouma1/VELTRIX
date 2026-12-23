@@ -26,6 +26,9 @@ def test_set_and_get(run: Run) -> None:
     assert run("config", "get", "network.timeout_seconds").stdout.strip() == "5.0"
     bad = run("config", "set", "network.timeout_seconds", "500")
     assert bad.exit_code == ExitCode.VALIDATION
+    assert run("config", "set", "network.retries", "0").exit_code == 0
+    assert run("config", "get", "network.retries").stdout.strip() == "0"
+    assert run("config", "set", "network.retries", "6").exit_code == ExitCode.VALIDATION
     assert run("config", "set", "nope", "1").exit_code == ExitCode.VALIDATION
     assert run("config", "set", "database_url", "mysql://x").exit_code == ExitCode.VALIDATION
 

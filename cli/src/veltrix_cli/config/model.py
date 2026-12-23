@@ -20,6 +20,7 @@ class NetworkSettings(BaseModel):
 
     timeout_seconds: float = Field(default=10.0, gt=0, le=120)
     user_agent: str = Field(default="VELTRIX-OSINT-CLI", min_length=1, max_length=200)
+    retries: int = Field(default=2, ge=0, le=5)  # new attempts after a transient failure (429, 503, dropped link)
 
 
 class PluginSettings(BaseModel):
@@ -92,5 +93,6 @@ SETTABLE_KEYS: tuple[str, ...] = (
     "tsa_url",
     "secret_store",
     "network.timeout_seconds",
+    "network.retries",
     "network.user_agent",
 )

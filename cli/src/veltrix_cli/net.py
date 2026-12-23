@@ -21,6 +21,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Protocol
 from urllib.parse import urljoin, urlsplit
@@ -47,6 +48,9 @@ RESERVED_HEADERS = frozenset({"host", "content-type", "content-length", "accept"
 # answer, never who asks. Values come from site rules (untrusted data) and are checked.
 PAGE_HEADERS = frozenset({"accept-language", "x-requested-with", "referer", "sec-fetch-mode"})
 REDIRECT_CODES = {301, 302, 303, 307, 308}
+RETRY_STATUSES = frozenset({429, 502, 503, 504})  # transient: asked again, a bounded number of times
+RETRY_BACKOFF = 1.0  # seconds before the first new attempt; doubled each time
+MAX_RETRY_WAIT = 20.0  # a source asking to wait longer gets its answer kept as it is
 # Sources whose free quota is lower than one request a second: their requests are spaced further.
 HOST_INTERVALS: dict[str, float] = {"www.virustotal.com": 15.0}  # 4 requests a minute on a free key
 
@@ -177,7 +181,9 @@ class SafeHttpClient:
         resolve: Resolve = system_resolve,
         transport: httpx.BaseTransport | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        retries: int = 2,
     ) -> None:
+        self._retries = max(0, min(retries, 5))
         self._client = httpx.Client(
             timeout=timeout,
             follow_redirects=False,
@@ -354,34 +360,55 @@ class SafeHttpClient:
         otherwise, and a credential never follows a redirect."""
         limit = min(max_bytes or self._max_bytes, MAX_BYTES_CEILING)
         wait = min(timeout, 120.0) if timeout else None
+        headers = {**(extra or {}), "Accept": accept}
         for _ in range(MAX_REDIRECTS + 1):
             host = check_public_url(url, self._resolve)
             if allow_host is not None and not allow_host(host):
                 raise NetworkError(f"refused {host}: outside what this plugin may reach")
+            response, body = self._send(url, host, headers, wait, limit, partial)
+            status = response.status_code
+            if status in REDIRECT_CODES and ((extra and credential) or not follow):
+                return HttpResponse(url, status, None, b"", None, _headers(response))
+            if status in REDIRECT_CODES:
+                location = response.headers.get("location")
+                if not location:
+                    raise NetworkError(f"redirect without a location from {host}")
+                following = urljoin(url, location)
+                if allow_host is not None and not allow_host(urlsplit(following).hostname or ""):
+                    return HttpResponse(url, status, None, b"", None, _headers(response))
+                url = following
+                continue
+            media_type = response.headers.get("content-type", "").split(";")[0].strip()[:100] or None
+            return HttpResponse(url, status, None, body, media_type, _headers(response))
+        raise NetworkError(f"too many redirects (more than {MAX_REDIRECTS})")
+
+    def _send(
+        self, url: str, host: str, headers: Mapping[str, str], wait: float | None, limit: int, partial: bool
+    ) -> tuple[httpx.Response, bytes]:
+        """One request, asked again on a transient failure: a dropped connection, or 429, 502, 503
+        and 504 answers. The wait doubles each time (1 s, 2 s…) or follows `Retry-After`; an answer
+        asking to wait longer than MAX_RETRY_WAIT is returned as it is. The body of a redirect is
+        not read."""
+        for attempt in range(self._retries + 1):
             self._pace(host)
             try:
                 with self._client.stream(
-                    "GET", url, headers={**(extra or {}), "Accept": accept}, timeout=wait or self._client.timeout
-                ) as response:
-                    if response.status_code in REDIRECT_CODES and ((extra and credential) or not follow):
-                        return HttpResponse(url, response.status_code, None, b"", None, _headers(response))
-                    if response.status_code in REDIRECT_CODES:
-                        location = response.headers.get("location")
-                        if not location:
-                            raise NetworkError(f"redirect without a location from {host}")
-                        following = urljoin(url, location)
-                        if allow_host is not None and not allow_host(urlsplit(following).hostname or ""):
-                            return HttpResponse(url, response.status_code, None, b"", None, _headers(response))
-                        url = following
-                        continue
-                    body = self._read(response, limit, partial=partial)
+                    "GET", url, headers=dict(headers), timeout=wait or self._client.timeout
+                ) as answer:
+                    delay = _retry_delay(answer, attempt, self._retries)
+                    if delay is None:
+                        redirect = answer.status_code in REDIRECT_CODES
+                        return answer, b"" if redirect else self._read(answer, limit, partial=partial)
             except httpx.TimeoutException as exc:
                 raise NetworkError(f"{host} did not answer in time") from exc
+            except (httpx.ConnectError, httpx.RemoteProtocolError, httpx.ReadError) as exc:
+                if attempt >= self._retries:
+                    raise NetworkError(f"request to {host} failed ({exc.__class__.__name__})") from exc
+                delay = RETRY_BACKOFF * 2**attempt
             except httpx.HTTPError as exc:
                 raise NetworkError(f"request to {host} failed ({exc.__class__.__name__})") from exc
-            media_type = response.headers.get("content-type", "").split(";")[0].strip()[:100] or None
-            return HttpResponse(url, response.status_code, None, body, media_type, _headers(response))
-        raise NetworkError(f"too many redirects (more than {MAX_REDIRECTS})")
+            self._sleep(delay)
+        raise NetworkError(f"request to {host} failed")  # not reached: the last attempt returns or raises
 
     @staticmethod
     def _read(response: httpx.Response, limit: int, *, partial: bool = False) -> bytes:
@@ -457,6 +484,26 @@ def _write_private(path: Path, content: bytes) -> None:
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
+
+
+def _retry_delay(response: httpx.Response, attempt: int, retries: int) -> float | None:
+    """Seconds to wait before asking again, or None to keep this answer."""
+    if response.status_code not in RETRY_STATUSES or attempt >= retries:
+        return None
+    header = response.headers.get("retry-after", "").strip()
+    if not header:
+        return RETRY_BACKOFF * float(2**attempt)
+    if header.isdigit():
+        delay = float(header)
+    else:
+        try:
+            moment = parsedate_to_datetime(header)
+        except (TypeError, ValueError):
+            return RETRY_BACKOFF * float(2**attempt)
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        delay = max(0.0, (moment - datetime.now(UTC)).total_seconds())
+    return delay if delay <= MAX_RETRY_WAIT else None
 
 
 def _reserve(

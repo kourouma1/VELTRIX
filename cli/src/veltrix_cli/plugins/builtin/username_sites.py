@@ -169,6 +169,7 @@ class UsernameSitesPlugin(Plugin):
     module: ClassVar[str] = "people"
     supported_targets: ClassVar[frozenset[TargetType]] = frozenset({TargetType.USERNAME})
     max_evidence_items: ClassVar[int] = 2000  # three small answers per site at most, without their pages
+    time_budget_seconds: ClassVar[float] = 900.0  # some 1,700 requests the first time a name is asked
 
     def validate(self, target: Target, context: PluginContext) -> None:
         concrete(target, TargetType.USERNAME)

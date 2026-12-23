@@ -56,6 +56,7 @@ def show(ctx: typer.Context) -> None:
         "log_level": data["log_level"],
         "database_url": data["database_url"] or _("default (local SQLite)"),
         "network.timeout_seconds": data["network"]["timeout_seconds"],
+        "network.retries": data["network"]["retries"],
         "network.user_agent": data["network"]["user_agent"],
         "plugins.disabled": data["plugins"]["disabled"],
         "secrets": [f"{name} ({source})" for name, source in settings.secret_sources().items()],

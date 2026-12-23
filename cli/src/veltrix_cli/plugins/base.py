@@ -106,6 +106,8 @@ class Plugin(ABC):
     media_types: ClassVar[tuple[str, ...]] = ()  # local plugins: the file types they read
     # Raw responses kept as evidence per run (at most 2000). Raise it only when each one is small.
     max_evidence_items: ClassVar[int] = 50
+    # Seconds a run may spend (30 minutes at most): past it, every network call of the run fails.
+    time_budget_seconds: ClassVar[float] = 300.0
 
     @abstractmethod
     def validate(self, target: Target, context: PluginContext) -> None:

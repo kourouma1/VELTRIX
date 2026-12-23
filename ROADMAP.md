@@ -41,15 +41,18 @@ Objectif : chercher un pseudonyme sur environ 400 sites, au lieu de 10 aujourd'h
   - les sites déjà couverts par une API officielle (GitHub, GitLab…) ne sont pas interrogés une deuxième fois.
 - **Tests** : sur des réponses synthétiques uniquement, jamais sur les vrais sites.
 
-## Lot 19 — Robustesse du réseau et collecte parallèle
+## Lot 19 — Robustesse du réseau et collecte parallèle ✅ (0.19.0)
 
 - L'attente entre deux requêtes vers un même hôte ne bloque plus les autres hôtes.
-- **Nouvelles tentatives** : sur les codes 429 et 503 et les coupures réseau, avec une attente qui croît à chaque
-  essai et qui respecte `Retry-After`, dans un budget borné.
-- **Budget de temps par plugin** : un plugin trop lent est arrêté proprement, et son exécution est marquée
-  « en échec ».
-- **Collecte parallèle entre plugins et entre cibles.** L'écriture en base reste dans un seul fil d'exécution.
-- **Reprise d'une collecte interrompue** (Ctrl+C) : les exécutions déjà terminées sont gardées.
+- **Nouvelles tentatives** pour les requêtes GET : sur les coupures réseau et les codes 429, 502, 503 et 504,
+  `network.retries` fois (2 par défaut), avec une attente qui double à chaque essai ou qui suit `Retry-After`
+  (au-delà de 20 s, la réponse est gardée telle quelle). Jamais sur un délai dépassé, jamais pour un POST.
+- **Budget de temps par plugin** (5 min par défaut, 15 pour `username-sites`) : une fois dépassé, le prochain appel
+  réseau du plugin échoue tout de suite, et son exécution est marquée « en échec ».
+- **Collecte parallèle entre plugins** (`collect -j`, 4 par défaut) : les cibles d'un même plugin passent l'une
+  après l'autre, pour respecter son rythme. L'écriture en base reste dans un seul fil d'exécution.
+- **Reprise d'une collecte interrompue** (Ctrl+C) : les exécutions terminées sont gardées et scellées, l'audit
+  note « interrupted », et `collect --skip-recent 1h` saute ce qui a déjà réussi.
 
 ## Lot 20 — Vulnérabilités
 

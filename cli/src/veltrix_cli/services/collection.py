@@ -8,9 +8,12 @@ Network calls happen outside database transactions; each run is stored as soon a
 
 import dataclasses
 import logging
+import queue
 import re
+import threading
 import time
 from collections.abc import Callable, Collection, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -27,12 +30,13 @@ from veltrix_cli.plugins.registry import PluginInfo
 from veltrix_cli.sanitize import clean_text
 from veltrix_cli.services import audit, evidence, files, investigations
 from veltrix_cli.services.evidence import MAX_ITEMS_PER_RUN, Recorder, RecordingDns, RecordingHttp, RecordingTls
-from veltrix_cli.services.guard import guarded
+from veltrix_cli.services.guard import Budget, bounded, guarded
 from veltrix_cli.storage.database import Database
 from veltrix_cli.storage.models import CollectionRunRow, InvestigationRow, ObservationRow
 
 log = logging.getLogger("veltrix.collection")
 MAX_OBSERVATIONS_PER_RUN = 500
+MAX_JOBS = 16
 _TYPE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,63}$")
 _SOURCE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,99}$")
 
@@ -316,7 +320,12 @@ def _recording(context: PluginContext, recorder: Recorder, plugin: Plugin) -> Pl
 
 
 def _run_one(
-    info: PluginInfo, target: Target, context: PluginContext, recorder: Recorder | None, scope: Scope
+    info: PluginInfo,
+    target: Target,
+    context: PluginContext,
+    recorder: Recorder | None,
+    scope: Scope,
+    stop: threading.Event | None = None,
 ) -> tuple[list[Observation], str | None]:
     if info.plugin_class is None:  # filtered out by plan(); kept for safety
         return [], "plugin class not loaded"
@@ -331,6 +340,7 @@ def _run_one(
         context = guarded(dataclasses.replace(context, file=None), scope, info.method)
         if recorder is not None:
             context = _recording(context, recorder, plugin)
+        context = bounded(context, Budget(plugin.time_budget_seconds, stop))
     try:
         plugin.validate(target, context)
         raw = plugin.execute(target, context)
@@ -370,10 +380,13 @@ def run(
     evidence_dir: Path | None = None,
     files_dir: Path | None = None,
     preset: str | None = None,
+    jobs: int = 1,
 ) -> CollectionReport:
     """Run each (plugin, target) pair. With `evidence_dir`, raw responses are kept as evidence.
 
     File targets are read from `files_dir` (the evidence store), after checking their hash.
+    With `jobs` above 1, network runs go in parallel; two runs of one plugin never do. Each run
+    is stored as soon as it ends: an interruption (Ctrl+C) keeps the finished ones.
     """
     with database.session() as session:
         row = session.scalar(select(InvestigationRow).where(InvestigationRow.number == investigations.parse_ref(ref)))
@@ -381,9 +394,10 @@ def run(
             raise ValidationError("{ref} disappeared", ref=ref)
         investigation_id, inv_ref, scope = row.id, row.ref, investigations.scope_of(row)
     report = CollectionReport(inv_ref)
-    for info, target in pairs:
-        started = datetime.now(UTC)
-        clock = time.monotonic()
+    stop = threading.Event()
+    order: dict[int, int] = {}  # position of each stored run in the plan
+
+    def prepare(info: PluginInfo, target: Target, index: int) -> _Job:  # in this thread: it may read the database
         recorder = (
             Recorder(max_items=info.plugin_class.max_evidence_items if info.plugin_class else MAX_ITEMS_PER_RUN)
             if evidence_dir is not None and target.type is not TargetType.FILE
@@ -392,36 +406,145 @@ def run(
         context, error = context_for(info), None
         if target.type is TargetType.FILE:
             context, error = _with_file(database, context, files_dir, investigation_id, target.value)
-        observations, error = ([], error) if error else _run_one(info, target, context, recorder, scope)
-        duration = int((time.monotonic() - clock) * 1000)
+        return _Job(info, target, context, error, recorder, index)
+
+    def execute(job: _Job) -> _Done:  # may run in a worker thread: no database access here
+        started, clock = datetime.now(UTC), time.monotonic()
+        observations, error = (
+            ([], job.error) if job.error else _run_one(job.info, job.target, job.context, job.recorder, scope, stop)
+        )
+        return _Done(job, observations, error, started, int((time.monotonic() - clock) * 1000))
+
+    def keep(done: _Done) -> None:  # in this thread: writes go through one connection
+        job = done.job
         run_row = CollectionRunRow(
             investigation_id=investigation_id,
-            plugin=info.name,
-            plugin_version=info.version,
-            target_type=target.type.value,
-            target_value=target.value,
-            started_at=started,
+            plugin=job.info.name,
+            plugin_version=job.info.version,
+            target_type=job.target.type.value,
+            target_value=job.target.value,
+            started_at=done.started,
             finished_at=datetime.now(UTC),
-            status="failed" if error else "success",
-            error=clean_text(error, limit=500) if error else None,
-            observation_count=len(observations),
+            status="failed" if done.error else "success",
+            error=clean_text(done.error, limit=500) if done.error else None,
+            observation_count=len(done.observations),
         )
         with database.session() as session:
-            raw = (evidence_dir, recorder) if evidence_dir is not None and recorder is not None else None
-            new = _store(session, investigation_id, run_row, target, observations, raw)
+            raw = (evidence_dir, job.recorder) if evidence_dir is not None and job.recorder is not None else None
+            new = _store(session, investigation_id, run_row, job.target, done.observations, raw)
+        target = job.target
         shown = f"file:{target.value[:12]}" if target.type is TargetType.FILE else str(target)
-        result = RunResult(info.name, shown, run_row.status, len(observations), new, run_row.error, duration)
+        result = RunResult(job.info.name, shown, run_row.status, len(done.observations), new, run_row.error, done.ms)
+        order[id(result)] = job.index
         report.runs.append(result)
         if on_result is not None:
             on_result(result)
+
+    try:
+        if jobs <= 1:
+            for index, (info, target) in enumerate(pairs):
+                keep(execute(prepare(info, target, index)))
+        else:
+            _in_parallel(pairs, prepare, execute, keep, stop, min(jobs, MAX_JOBS))
+    except KeyboardInterrupt:
+        report.runs.sort(key=lambda r: order[id(r)])
+        _record_run(database, inv_ref, pairs, report, preset, interrupted=True)
+        raise
+    report.runs.sort(key=lambda r: order[id(r)])  # the order of the plan, whatever ended first
+    _record_run(database, inv_ref, pairs, report, preset)
+    return report
+
+
+@dataclass(frozen=True)
+class _Job:
+    info: PluginInfo
+    target: Target
+    context: PluginContext
+    error: str | None
+    recorder: Recorder | None
+    index: int
+
+
+@dataclass(frozen=True)
+class _Done:
+    job: _Job
+    observations: list[Observation]
+    error: str | None
+    started: datetime
+    ms: int
+
+
+def _in_parallel(
+    pairs: list[tuple[PluginInfo, Target]],
+    prepare: Callable[[PluginInfo, Target, int], _Job],
+    execute: Callable[[_Job], _Done],
+    keep: Callable[[_Done], None],
+    stop: threading.Event,
+    jobs: int,
+) -> None:
+    """Files first, in this thread (they are read from the evidence store and parsed in their own
+    process). Then one chain per plugin, its targets one after the other, `jobs` chains at a time:
+    two runs of one plugin never overlap, so a plugin's own pacing still holds. The results come
+    back to this thread, which alone writes to the database, as soon as each run ends."""
+    chains: dict[str, list[_Job]] = {}
+    for index, (info, target) in enumerate(pairs):
+        if target.type is TargetType.FILE:
+            keep(execute(prepare(info, target, index)))
+        else:
+            chains.setdefault(info.name, []).append(prepare(info, target, index))
+    if not chains:
+        return
+    results: queue.Queue[_Done] = queue.Queue()
+
+    def work(chain: list[_Job]) -> None:
+        for job in chain:
+            if stop.is_set():
+                return
+            results.put(execute(job))
+
+    pool = ThreadPoolExecutor(max_workers=min(jobs, len(chains)), thread_name_prefix="collect")
+    futures = [pool.submit(work, chain) for chain in chains.values()]
+
+    def broken() -> None:
+        for future in futures:
+            if future.done() and (failure := future.exception()) is not None:
+                raise failure from None  # a chain that broke (Ctrl+C in a plugin): its own traceback is kept
+
+    try:
+        while not (all(f.done() for f in futures) and results.empty()):
+            try:
+                keep(results.get(timeout=0.1))
+            except queue.Empty:
+                broken()
+        broken()
+    except BaseException:
+        stop.set()  # the running plugins fail at their next network call, the chains stop
+        pool.shutdown(wait=True, cancel_futures=True)
+        while not results.empty():
+            keep(results.get_nowait())  # what ended before the stop is kept
+        raise
+    pool.shutdown()
+
+
+def _record_run(
+    database: Database,
+    inv_ref: str,
+    pairs: list[tuple[PluginInfo, Target]],
+    report: CollectionReport,
+    preset: str | None,
+    *,
+    interrupted: bool = False,
+) -> None:
+    result = "interrupted" if interrupted else "success" if report.failed == 0 else "partial"
     with database.session() as session:
         audit.record(
             session,
             "collection.run",
             object_ref=inv_ref,
-            result="success" if report.failed == 0 else "partial",
+            result=result,
             details={
                 "runs": len(report.runs),
+                "planned": len(pairs),
                 "failed": report.failed,
                 "observations": sum(r.observations for r in report.runs),
                 "plugins": sorted({info.name for info, _ in pairs}),
@@ -430,7 +553,19 @@ def run(
             }
             | ({"preset": preset} if preset else {}),
         )
-    return report
+
+
+def recent_successes(session: Session, ref: str, since: datetime) -> set[tuple[str, str, str]]:
+    """(plugin, target type, target value) of the runs that succeeded since then."""
+    investigation = investigations.get_row(session, ref)
+    rows = session.execute(
+        select(CollectionRunRow.plugin, CollectionRunRow.target_type, CollectionRunRow.target_value).where(
+            CollectionRunRow.investigation_id == investigation.id,
+            CollectionRunRow.status == "success",
+            CollectionRunRow.started_at >= since,
+        )
+    )
+    return {(plugin, kind, value) for plugin, kind, value in rows}
 
 
 def record_refusal(database: Database, ref: str, code: str) -> None:

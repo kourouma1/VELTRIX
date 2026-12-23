@@ -136,6 +136,16 @@ GUIDES: dict[str, Guide] = {
                 "Aucun service de recherche ne reçoit les cibles.",
             ),
             ("veltrix -v collect 1", "Show each run as it ends.", "Afficher chaque exécution à mesure."),
+            (
+                "veltrix collect 1 -j 8",
+                "Eight runs at the same time (4 by default, 1 for one after the other).",
+                "Huit exécutions en même temps (4 par défaut, 1 pour l'une après l'autre).",
+            ),
+            (
+                "veltrix collect 1 --skip-recent 2h",
+                "Resume after an interruption: skip what succeeded in the last 2 hours.",
+                "Reprendre après une interruption : sauter ce qui a réussi ces 2 dernières heures.",
+            ),
         ),
         (
             SCOPE_TIP,
@@ -146,6 +156,12 @@ GUIDES: dict[str, Guide] = {
             (
                 "A plugin that needs a missing API key is skipped, and the command says which.",
                 "Un plugin dont la clé d'API manque est sauté, et la commande dit lequel.",
+            ),
+            (
+                "Ctrl+C stops the collection: the finished runs are kept and sealed. A failing source is retried "
+                "twice (network.retries), and each plugin has a time budget.",
+                "Ctrl+C arrête la collecte : les exécutions terminées sont gardées et scellées. Une source en panne "
+                "est réessayée deux fois (network.retries), et chaque plugin a un budget de temps.",
             ),
             (
                 "The exit code is 8 if at least one run failed; the others are kept.",
