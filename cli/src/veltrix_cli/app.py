@@ -13,6 +13,7 @@ from veltrix_cli.commands import (
     config,
     db,
     evidence,
+    files,
     graph,
     investigation,
     modules,
@@ -58,6 +59,7 @@ app.add_typer(observations.runs_app, name="runs")
 app.add_typer(graph.entities_app, name="entities")
 app.add_typer(graph.relations_app, name="relations")
 app.add_typer(evidence.app, name="evidence")
+app.add_typer(files.app, name="file")
 app.add_typer(annotations.note_app, name="note")
 app.add_typer(annotations.hypothesis_app, name="hypothesis")
 app.add_typer(modules.app, name="modules")

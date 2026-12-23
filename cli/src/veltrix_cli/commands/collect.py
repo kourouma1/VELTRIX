@@ -12,13 +12,14 @@ from veltrix_cli.exit_codes import ExitCode
 from veltrix_cli.i18n import _
 from veltrix_cli.paths import evidence_dir, keys_dir
 from veltrix_cli.plugins.registry import discover
-from veltrix_cli.services import collection, investigations, seals
+from veltrix_cli.services import collection, files, investigations, seals
 from veltrix_cli.services.collection import CollectionRefused, RunResult
 
 HELP = _(
     "Collect on the targets of an investigation. Every target must be inside its authorized scope; "
     "by default all concrete targets of the scope are used. Plugins that contact the targets directly "
-    "run only if the scope authorizes it (investigation create --allow-direct)."
+    "run only if the scope authorizes it (investigation create --allow-direct). Files added with "
+    "`veltrix file add` are analysed offline, in an isolated process."
 )
 
 
@@ -48,9 +49,12 @@ def collect(
     database = state.database
     with database.session() as session:
         item = investigations.show(session, require_ref(ref))
+        added = {f.sha256: f.media_type for f in files.list_files(session, item.ref)}
     found, _failures = discover(state.settings.profile.plugins.disabled)
     try:
-        pairs = collection.plan(item, found, targets=targets or [], modules=modules or [], names=plugins or [])
+        pairs = collection.plan(
+            item, found, targets=targets or [], modules=modules or [], names=plugins or [], files=added
+        )
     except CollectionRefused as exc:
         collection.record_refusal(database, item.ref, exc.code)
         raise
@@ -80,6 +84,7 @@ def collect(
             runtime.context_factory(),
             on_result=progress,
             evidence_dir=evidence_dir() if state.settings.profile.store_evidence else None,
+            files_dir=evidence_dir(),
         )
     finally:
         runtime.close()

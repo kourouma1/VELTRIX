@@ -25,11 +25,13 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.6.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
+> La version 0.7.0 collecte passivement sur les **domaines, IP et adresses e-mail** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats). Si le périmètre l'autorise, elle identifie aussi les
 > **technologies web** et lit le **certificat TLS** d'un site par une requête ordinaire. Elle conserve chaque réponse
 > brute comme **preuve** avec son empreinte SHA-256 et la **scelle** (manifeste signé et chaîné), relie les entités entre elles, garde les **notes et hypothèses**
-> de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML.
+> de l'analyste à part des faits et produit des **rapports** JSON, Markdown et HTML. Elle analyse aussi, **hors ligne
+> et dans un processus isolé**, les **images et documents** que l'analyste lui confie (métadonnées EXIF, position GPS,
+> métadonnées PDF et Office).
 
 ## Sommaire
 
@@ -72,6 +74,7 @@ menaces, technologies, géographie, relations et rapports.
 | **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthodes), liste, clôture, suppression. Méthode passive toujours autorisée, contact direct seulement avec `--allow-direct`. |
 | **Collecte passive** | 🟢 Six plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC). |
 | **Contact direct** | 🟢 Deux plugins, exécutés seulement si le périmètre l'autorise : `web-tech` (technologies web, en-têtes de sécurité présents ou absents, attributs des cookies, à partir d'une requête HTTPS sur la page d'accueil) et `tls-cert` (certificat du port 443 : noms, émetteur, validité, clé, confiance). Les valeurs des cookies ne sont jamais conservées. |
+| **Fichiers de l'analyste** | 🟢 `file add` : images (JPEG, PNG, TIFF, WebP, GIF) et documents (PDF, DOCX, XLSX, PPTX) de 50 Mo au plus, type vérifié sur le contenu, conservés comme preuves et scellés. Trois plugins locaux, sans aucun accès réseau, exécutés dans un processus séparé limité en mémoire, en temps et sans droit d'écriture : `image-meta` (appareil, logiciel, date, auteur, empreinte perceptuelle), `image-gps` (position GPS) et `document-meta` (auteur, logiciel, dates, société, pages, macros présentes ou non). Pas d'analyse antivirus. |
 | **Observations** | 🟢 Faits observés avec source, date, validité et niveau de confiance justifié ; historique des exécutions. |
 | **Entités et relations** | 🟢 Calculées à partir des observations : relations **observées** (avec leurs preuves) et relations **inférées** (confiance faible, raison explicite, à vérifier), export Graphviz. |
 | **Preuves** | 🟢 Chaque réponse brute (HTTP, DNS, certificat TLS) conservée avec son empreinte SHA-256, liée à l'exécution et aux observations ; contacts RDAP retirés avant stockage (empreinte de l'original gardée) ; `evidence verify` détecte un fichier manquant ou modifié. |
@@ -81,7 +84,7 @@ menaces, technologies, géographie, relations et rapports.
 | **Journal d'audit** | 🟢 Investigations, collectes, collectes refusées, rapports, exports et vérifications de preuves, notes et hypothèses, sans jamais enregistrer la valeur des cibles ni le texte des notes. |
 | **Console et bannière** | 🟢 Console interactive façon msfconsole (`use INV-0001`, `collect`…), bannière ASCII aléatoire. |
 | **Langues** | 🟢 Aide, messages et erreurs en anglais et en français (`--lang fr`), y compris les erreurs de Typer. En JSON, les erreurs restent en anglais pour les scripts. |
-| **Autres modules** | ⚪ Personnes, réseaux sociaux, images, documents, menaces, géographie : pas encore implémentés. |
+| **Autres modules** | ⚪ Personnes, réseaux sociaux, menaces : pas encore implémentés. |
 | **Mode connecté (API)** | ⚪ Pas commencé : la CLI fonctionne en local uniquement. |
 
 Légende : 🟢 opérationnel · 🟡 partiel ou en préversion · ⚪ pas commencé.
@@ -93,8 +96,8 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.6.0 · VELTRIX OSINT                                 ]
-+ -- --=[ 8 plugins · 6/12 modules disponibles                           ]
+       =[ veltrix v0.7.0 · VELTRIX OSINT                                 ]
++ -- --=[ 11 plugins · 9/12 modules disponibles                          ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
 
@@ -126,6 +129,9 @@ veltrix entities list INV-0001                # cibles et entités liées
 veltrix relations list INV-0001 --dot | dot -Tsvg > graphe.svg
 veltrix evidence verify INV-0001              # recalcule les empreintes et vérifie les scellés
 veltrix evidence seal-export S-0001 -f scelle.json && veltrix evidence seal-check scelle.json
+veltrix file add photo.jpg -i INV-0001       # image ou document, type lu dans son contenu
+veltrix collect INV-0001 -m image -m geo -m document   # analyse hors ligne, processus isolé
+veltrix relations list INV-0001 --kind inferred        # ex. shares_author, à vérifier
 veltrix hypothesis set H-0001 -s supported -r "Mêmes serveurs de noms (EV-000006)"
 veltrix report INV-0001 -f rapport.html       # ou -F md, -F json
 veltrix audit list
@@ -206,6 +212,10 @@ uv run ruff check . && uv run mypy src tests && uv run bandit -c pyproject.toml 
   un (sinon dans le fichier de configuration, lisible par son seul propriétaire), et n'est jamais affiché.
 - **Preuves scellées.** Les preuves sont signées et chaînées ; toute modification ultérieure est détectée. La date
   d'un scellé vient de l'horloge locale : elle ne prouve pas à elle seule le moment de la collecte.
+- **Fichiers non fiables.** Un fichier confié par l'analyste est accepté sur son contenu, jamais sur son nom, puis
+  analysé dans un processus séparé, sans réseau fourni, avec des limites de mémoire, de temps et d'écriture. Rien n'y
+  est exécuté (ni macro, ni lien, ni objet incorporé). Ses métadonnées sont modifiables par n'importe qui : elles ont
+  une confiance « moyenne » et restent des pistes. Les fichiers ne sont pas analysés par un antivirus.
 - **Pas de résultats inventés.** Un module non implémenté est affiché comme tel. Une source injoignable donne une
   exécution « en échec » et le code de sortie 8, jamais de données fabriquées.
 - **Sorties de plugins non fiables.** Tout ce que renvoie une source est vérifié et nettoyé avant d'être stocké ou
@@ -245,6 +255,7 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Contact direct autorisé par le périmètre : technologies web, en-têtes de sécurité, certificat TLS
 - [x] Scellés signés et chaînés des preuves, vérifiables hors ligne
 - [x] Secrets dans le trousseau système
+- [x] Images et documents de l'analyste : métadonnées, position GPS, analyse isolée hors ligne
 - [ ] Horodatage certifié des scellés (RFC 3161)
 - [ ] Mode connecté à l'API VELTRIX
 

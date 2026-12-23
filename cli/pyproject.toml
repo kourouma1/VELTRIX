@@ -1,6 +1,6 @@
 [project]
 name = "veltrix-osint-cli"
-version = "0.6.0"
+version = "0.7.0"
 description = "VELTRIX OSINT command-line interface: passive, authorized open-source intelligence."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -20,6 +20,9 @@ dependencies = [
   "Jinja2>=3.1.4,<4",
   "cryptography>=44,<50",
   "keyring>=25,<26",
+  "pillow>=11,<13",
+  "pypdf>=5,<7",
+  "defusedxml>=0.7.1,<0.8",
 ]
 
 [project.scripts]
@@ -29,6 +32,9 @@ veltrix = "veltrix_cli.launcher:main"
 dns-records = "veltrix_cli.plugins.builtin.dns_records:DnsRecordsPlugin"
 rdap-domain = "veltrix_cli.plugins.builtin.rdap:RdapDomainPlugin"
 ct-subdomains = "veltrix_cli.plugins.builtin.ct:CtSubdomainsPlugin"
+image-meta = "veltrix_cli.plugins.builtin.images:ImageMetaPlugin"
+image-gps = "veltrix_cli.plugins.builtin.images:ImageGpsPlugin"
+document-meta = "veltrix_cli.plugins.builtin.documents:DocumentMetaPlugin"
 tls-cert = "veltrix_cli.plugins.builtin.tls_cert:TlsCertPlugin"
 web-tech = "veltrix_cli.plugins.builtin.web_tech:WebTechPlugin"
 reverse-dns = "veltrix_cli.plugins.builtin.reverse_dns:ReverseDnsPlugin"
@@ -42,6 +48,7 @@ dev = [
   "ruff>=0.8",
   "mypy>=1.13",
   "types-PyYAML>=6.0",
+  "types-defusedxml>=0.7",
   "bandit>=1.8",
 ]
 

@@ -21,6 +21,7 @@ class TargetType(StrEnum):
     EMAIL = "email"
     URL = "url"
     USERNAME = "username"
+    FILE = "file"  # a file the analyst added to an investigation, named by its SHA-256
 
 
 DOCUMENTATION_NETWORKS = tuple(
@@ -32,6 +33,7 @@ MIN_PREFIX = {4: 16, 6: 32}  # no scope wider than a /16 (IPv4) or a /32 (IPv6)
 _LABEL = re.compile(r"^(?!-)[a-z0-9-]{1,63}(?<!-)$")
 _TLD = re.compile(r"^(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})$")
 _EMAIL_LOCAL = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]{1,64}$")
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
 _USERNAME = re.compile(r"^[A-Za-z0-9._-]{2,64}$")
 
 
@@ -85,7 +87,7 @@ def normalize_domain(value: str, *, allow_wildcard: bool = False) -> str:
     return ("*." if wildcard else "") + ascii_name
 
 
-def normalize(target_type: TargetType, value: str) -> str:  # noqa: PLR0912 (one branch per target type)
+def normalize(target_type: TargetType, value: str) -> str:  # noqa: PLR0911, PLR0912 (one branch per target type)
     raw = value.strip()
     if not raw:
         raise ValidationError("the target is empty")
@@ -131,6 +133,12 @@ def normalize(target_type: TargetType, value: str) -> str:  # noqa: PLR0912 (one
             except ValueError:
                 normalize_domain(host)
             return raw
+        case TargetType.FILE:
+            if not _SHA256.match(raw.lower()):
+                raise ValidationError(
+                    "'{value}' is not a file reference", hint="A file is named by its SHA-256 (64 hex).", value=value
+                )
+            return raw.lower()
         case TargetType.USERNAME:
             if not _USERNAME.match(raw):
                 raise ValidationError(

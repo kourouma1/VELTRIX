@@ -44,6 +44,10 @@ class Scope:
             raise ValidationError("the purpose must explain the investigation (10 characters at least)")
         if not self.targets:
             raise ValidationError("the scope needs at least one target")
+        if any(t.type is TargetType.FILE for t in self.targets):
+            raise ValidationError(
+                "files are not scope targets", hint="Add them to an investigation with `veltrix file add`."
+            )
         if len(self.targets) > MAX_TARGETS:
             raise ValidationError("a scope holds {count} targets at most", count=MAX_TARGETS)
         if self.expires_at.tzinfo is None:

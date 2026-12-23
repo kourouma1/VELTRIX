@@ -23,6 +23,17 @@ class Runtime:
     def context_factory(self) -> ContextFactory:
         def build(info: PluginInfo) -> PluginContext:
             secrets = {name: value for name in info.required_configuration if (value := self.settings.secret(name))}
+            if info.method == "local":  # files are analysed offline: no network client, no secret
+                return PluginContext(
+                    config={},
+                    secrets={},
+                    timeout_seconds=self.settings.profile.network.timeout_seconds,
+                    user_agent=self.settings.profile.network.user_agent,
+                    http=None,
+                    dns=None,
+                    tls=None,
+                    cache_dir=None,
+                )
             return PluginContext(
                 config={},
                 secrets=secrets,

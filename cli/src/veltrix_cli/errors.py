@@ -54,3 +54,7 @@ class StorageError(VeltrixError):
 
 class NetworkError(VeltrixError):
     """A request was refused by the network policy or failed. Recorded on the run, never fatal to the CLI."""
+
+
+class AnalysisError(VeltrixError):
+    """A local file could not be analysed (unreadable, too large once decoded, too slow)."""

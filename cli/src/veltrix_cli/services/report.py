@@ -40,7 +40,7 @@ class Report:
     format: ReportFormat
 
 
-def _limitations(methods: tuple[str, ...]) -> list[str]:
+def _limitations(methods: tuple[str, ...], files: bool = False) -> list[str]:
     reach = (
         _(
             "Passive and direct collection: public sources were queried, and the targets received ordinary "
@@ -49,8 +49,20 @@ def _limitations(methods: tuple[str, ...]) -> list[str]:
         if "direct" in methods
         else _("Passive collection only: public sources were queried, nothing was sent to the targets.")
     )
+    local = (
+        [
+            _(
+                "Files added by the analyst were analysed offline, in an isolated process. Their metadata is "
+                "written by software and anyone can edit it: authors, dates and GPS positions are leads, not "
+                "proof. The files were not scanned for malware."
+            )
+        ]
+        if files
+        else []
+    )
     return [
         reach,
+        *local,
         _("Each fact is true at its collection time; DNS, RDAP and certificate data change over time."),
         _("A source can be wrong, incomplete or out of date: verify an important fact with a second source."),
         _("Inferred relations are calculated from observed facts; they are leads to verify, not findings."),
@@ -109,7 +121,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None) -> dict[st
         "notes": [n.as_dict() for n in notes],
         "evidence": [e.as_dict() for e in proofs],
         "seals": [s.as_dict() for s in sealed],
-        "limitations": _limitations(investigation.methods),
+        "limitations": _limitations(investigation.methods, any(p.kind == "file" for p in proofs)),
     }
 
 

@@ -1,4 +1,6 @@
-"""Passive collection: run the enabled plugins on targets inside an investigation's scope.
+"""Collection: run the enabled plugins on targets inside an investigation's scope, and on its files.
+
+Files the analyst added (`veltrix file add`) are analysed by local plugins, with no network client.
 
 Plugin output is untrusted: every observation is checked and cleaned before it is stored.
 Network calls happen outside database transactions; each run is stored as soon as it ends.
@@ -8,7 +10,7 @@ import dataclasses
 import logging
 import re
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,12 +20,12 @@ from sqlalchemy.orm import Session
 
 from veltrix_cli.domain.scope import Scope
 from veltrix_cli.domain.targets import Target, TargetType, parse_target
-from veltrix_cli.errors import ValidationError, VeltrixError
+from veltrix_cli.errors import NotFoundError, ValidationError, VeltrixError
 from veltrix_cli.i18n import N_
 from veltrix_cli.plugins.base import Observation, Plugin, PluginContext
 from veltrix_cli.plugins.registry import PluginInfo
 from veltrix_cli.sanitize import clean_text
-from veltrix_cli.services import audit, evidence, investigations
+from veltrix_cli.services import audit, evidence, files, investigations
 from veltrix_cli.services.evidence import Recorder, RecordingDns, RecordingHttp, RecordingTls
 from veltrix_cli.services.guard import guarded
 from veltrix_cli.storage.database import Database
@@ -88,12 +90,28 @@ def collectable(target: Target) -> bool:
     return target.type is not TargetType.CIDR and not target.value.startswith("*.")
 
 
-def _chosen_targets(item: investigations.Investigation, targets: Sequence[str]) -> list[Target]:
+def _file_target(text: str, shas: Sequence[str]) -> Target:
+    """An imported file of the investigation, from `file:<SHA-256 or 8+ characters of it>`."""
+    value = text.strip().lower().removeprefix("file:")
+    matches = [sha for sha in shas if len(value) >= 8 and sha.startswith(value)]
+    if len(matches) != 1:
+        raise NotFoundError(
+            "no single file of this investigation matches '{text}'",
+            hint="Use `veltrix file list` and give 8+ characters of its SHA-256.",
+            text=text,
+        )
+    return Target(TargetType.FILE, matches[0])
+
+
+def _chosen_targets(item: investigations.Investigation, targets: Sequence[str], shas: Sequence[str]) -> list[Target]:
     if not targets:
-        return [t for t in item.targets if collectable(t)]
+        return [t for t in item.targets if collectable(t)] + [Target(TargetType.FILE, sha) for sha in shas]
     scope = _scope(item)
     chosen = []
     for text in targets:
+        if text.strip().lower().startswith("file:"):
+            chosen.append(_file_target(text, shas))
+            continue
         target = parse_target(text)
         if not collectable(target):
             raise CollectionRefused(
@@ -117,8 +135,14 @@ def plan(
     targets: Sequence[str] = (),
     modules: Sequence[str] = (),
     names: Sequence[str] = (),
+    files: Mapping[str, str] | None = None,
 ) -> list[tuple[PluginInfo, Target]]:
-    """Pairs (plugin, target) to run. Refuses targets outside the scope and unknown filters."""
+    """Pairs (plugin, target) to run. Refuses targets outside the scope and unknown filters.
+
+    `files` maps the SHA-256 of each file added to the investigation to its media type: files are
+    targets too, for the local plugins that read their type.
+    """
+    files = files or {}
     if item.status != "active":
         template = (
             N_("{ref} is closed: its scope authorizes no collection")
@@ -126,7 +150,7 @@ def plan(
             else N_("{ref} has expired: its scope authorizes no collection")
         )
         raise CollectionRefused(template, "inactive", ref=item.ref)
-    chosen = _chosen_targets(item, targets)
+    chosen = _chosen_targets(item, targets, list(files))
     enabled = [p for p in plugins if p.enabled and p.plugin_class is not None]
     known_modules = {p.module for p in plugins}
     known_names = {p.name for p in plugins}
@@ -151,10 +175,19 @@ def plan(
                 ref=item.ref,
             )
         enabled = [p for p in enabled if p.method != "direct"]
-    pairs = [(p, t) for t in dict.fromkeys(chosen) for p in enabled if t.type.value in p.supported_targets]
+    pairs = [
+        (p, t)
+        for t in dict.fromkeys(chosen)
+        for p in enabled
+        if t.type.value in p.supported_targets and (t.type is not TargetType.FILE or _reads(p, files[t.value]))
+    ]
     if not pairs:
         raise ValidationError("no enabled plugin supports these targets", hint="See `veltrix plugins list`.")
     return pairs
+
+
+def _reads(info: PluginInfo, media_type: str) -> bool:
+    return info.plugin_class is not None and media_type in info.plugin_class.media_types
 
 
 def skipped_direct(item: investigations.Investigation, plugins: Sequence[PluginInfo]) -> list[str]:
@@ -204,6 +237,9 @@ def _store(
     session.add(run)
     session.flush()
     links = evidence.store(session, raw[0], investigation_id, run, raw[1]) if raw else {}
+    file_evidence = (
+        files.evidence_id(session, investigation_id, target.value) if target.type is TargetType.FILE else None
+    )
     new = 0
     for obs in observations:
         existing = session.scalar(
@@ -217,7 +253,7 @@ def _store(
             )
         )
         locator = obs.source_url or obs.extra.get("evidence_locator")
-        evidence_id = links.get(locator) if isinstance(locator, str) else None
+        evidence_id = file_evidence or (links.get(locator) if isinstance(locator, str) else None)
         if existing is not None:
             existing.last_seen_at = obs.collected_at
             existing.valid_until = obs.valid_until
@@ -267,9 +303,14 @@ def _run_one(
     if info.method == "direct" and not scope.allows_method("direct"):  # refused by plan(); kept for safety
         return [], "direct contact is not authorized by the scope"
     plugin = info.plugin_class()
-    context = guarded(context, scope, info.method)
-    if recorder is not None:
-        context = _recording(context, recorder, plugin)
+    if target.type is TargetType.FILE or info.method == "local":
+        if info.method != "local" or context.file is None:  # kept for safety: plan() pairs them
+            return [], "file targets are analysed by local plugins only"
+        context = dataclasses.replace(context, http=None, dns=None, tls=None)
+    else:
+        context = guarded(dataclasses.replace(context, file=None), scope, info.method)
+        if recorder is not None:
+            context = _recording(context, recorder, plugin)
     try:
         plugin.validate(target, context)
         raw = plugin.execute(target, context)
@@ -287,6 +328,19 @@ def _run_one(
     return kept, None
 
 
+def _with_file(
+    database: Database, context: PluginContext, root: Path | None, investigation_id: str, sha256: str
+) -> tuple[PluginContext, str | None]:
+    if root is None:
+        return context, "no file store given"
+    try:
+        with database.session() as session:
+            local = files.load(session, root, investigation_id, sha256)
+    except VeltrixError as exc:
+        return context, exc.message
+    return dataclasses.replace(context, file=local), None
+
+
 def run(
     database: Database,
     ref: str,
@@ -294,8 +348,12 @@ def run(
     context_for: ContextFactory,
     on_result: ResultCallback | None = None,
     evidence_dir: Path | None = None,
+    files_dir: Path | None = None,
 ) -> CollectionReport:
-    """Run each (plugin, target) pair. With `evidence_dir`, raw responses are kept as evidence."""
+    """Run each (plugin, target) pair. With `evidence_dir`, raw responses are kept as evidence.
+
+    File targets are read from `files_dir` (the evidence store), after checking their hash.
+    """
     with database.session() as session:
         row = session.scalar(select(InvestigationRow).where(InvestigationRow.number == investigations.parse_ref(ref)))
         if row is None:
@@ -305,8 +363,11 @@ def run(
     for info, target in pairs:
         started = datetime.now(UTC)
         clock = time.monotonic()
-        recorder = Recorder() if evidence_dir is not None else None
-        observations, error = _run_one(info, target, context_for(info), recorder, scope)
+        recorder = Recorder() if evidence_dir is not None and target.type is not TargetType.FILE else None
+        context, error = context_for(info), None
+        if target.type is TargetType.FILE:
+            context, error = _with_file(database, context, files_dir, investigation_id, target.value)
+        observations, error = ([], error) if error else _run_one(info, target, context, recorder, scope)
         duration = int((time.monotonic() - clock) * 1000)
         run_row = CollectionRunRow(
             investigation_id=investigation_id,
@@ -323,7 +384,8 @@ def run(
         with database.session() as session:
             raw = (evidence_dir, recorder) if evidence_dir is not None and recorder is not None else None
             new = _store(session, investigation_id, run_row, target, observations, raw)
-        result = RunResult(info.name, str(target), run_row.status, len(observations), new, run_row.error, duration)
+        shown = f"file:{target.value[:12]}" if target.type is TargetType.FILE else str(target)
+        result = RunResult(info.name, shown, run_row.status, len(observations), new, run_row.error, duration)
         report.runs.append(result)
         if on_result is not None:
             on_result(result)

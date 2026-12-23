@@ -4,7 +4,7 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.6.0.** This version provides:
+**Status: version 0.7.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
 - investigations and their authorized scope;
@@ -13,6 +13,9 @@ API server and no database server.
   subdomains, reverse DNS, RDAP IP, email DNS configuration);
 - **direct collection**, only when the scope authorizes it, with two plugins: web technologies
   and protective headers of a site, and its TLS certificate;
+- **files**: images and documents the analyst adds to an investigation, kept as evidence and
+  analysed **offline, in an isolated process** (image metadata, GPS position, PDF and Office
+  document metadata);
 - the stored observations;
 - **entities and relations** computed from the observations, observed and inferred kept apart;
 - **evidence**: every raw response received from a source, kept with its SHA-256 hash and
@@ -133,6 +136,7 @@ Errors are translated too, including the usage errors Typer prints itself ("No s
 | `veltrix entities list [REF] [--type]` | Entities: the targets and what their observations point to. |
 | `veltrix relations list [REF] [--kind observed\|inferred] [--dot]` | Relations with their evidence; `--dot` prints a Graphviz graph. |
 | `veltrix evidence list \| show \| export \| verify` | Raw source responses with their hash; `verify` recomputes every hash. |
+| `veltrix file add PATH [-i REF] \| list [REF]` | Images and documents added to an investigation, analysed by `collect`. |
 | `veltrix note add \| list \| remove` | Notes of the analyst. |
 | `veltrix hypothesis add \| list \| set \| remove` | Hypotheses of the analyst, with a status and a reason. |
 | `veltrix report [REF] [-F html\|md\|json] [-f FILE] [--force]` | Investigation report from the stored data. |
@@ -260,6 +264,9 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
 | `rdap-ip` | ip | passive | ip | Network name, handle, type, range, country, dates, statuses |
 | `email-auth` | email | passive | email, domain | MX, SPF and DMARC of the domain; `absent` when there is none |
 | `tls-cert` | domain | direct | domain | Certificate on port 443: SHA-256 fingerprint, subject, issuer, validity, key, signature, names (`tls.san`), protocol and cipher, trust (`tls.trust`) |
+| `image-meta` | image | local | file (images) | Format, dimensions, camera, lens, software, date taken, author, copyright, description from EXIF; a perceptual hash (`image.dhash`) |
+| `image-gps` | geo | local | file (images) | GPS position written in the EXIF metadata (`geo.coordinates`, altitude, GPS date) |
+| `document-meta` | document | local | file (PDF, DOCX, XLSX, PPTX) | Format, pages, encryption, title, author, last modified by, software, dates, company, revision; Office macros present or not |
 | `web-tech` | technology | direct | domain | Status and title of the home page, technologies (`web.technology`), protective headers present or absent (`web.security_header`), cookie names and attributes (`web.cookie`), a redirect it did not follow (`web.redirect`) |
 
 - **DNS** goes through the system resolver configuration. No mail server is contacted: there
@@ -292,6 +299,9 @@ veltrix collect INV-0002 -m technology           # direct: needs a scope created
 - **TLS.** The handshake requires TLS 1.2 at least and sends nothing after it. Trust is decided by
   this computer's certificate store ("medium": another store may decide differently). An
   untrusted certificate is still read, without trusting it, to record why it was rejected.
+
+- **Local plugins** read only files added with `veltrix file add`, and only those read files:
+  they get no network client and no secret. See [Files](#files).
 
 None of these plugins needs an API key.
 
@@ -431,6 +441,45 @@ time, hashes) in a canonical JSON manifest (sorted keys, no spaces, UTF-8), sign
   directory. If it is lost, existing seals can no longer be checked locally (`unknown_key`); their
   exported files stay checkable.
 - **Audit.** `evidence.seal` and `evidence.seal_export` write an audit event.
+
+## Files
+
+```
+veltrix file add photo.jpg -i INV-0001      # EV-000001 added: photo.jpg (JPEG, 1.0 KB)
+veltrix file add rapport.pdf                # into the investigation selected with `use`
+veltrix file list INV-0001
+veltrix collect INV-0001 -m image -m geo -m document
+veltrix collect INV-0001 -t file:c4156cb26ba7   # one file, by 8+ characters of its SHA-256
+```
+
+- **What is accepted.** A regular file of 50 MB at most, whose **content** is a JPEG, PNG, TIFF,
+  WebP or GIF image, a PDF, or a DOCX, XLSX or PPTX document. The name and the extension are not
+  trusted: a text file named `photo.jpg` is refused. An empty file, a folder, or a file already in
+  the investigation is refused too.
+- **How it is kept.** As a piece of evidence of kind `file`, named by its SHA-256, readable by you
+  only. It is therefore verified by `evidence verify` and included in the next seal. Only the file
+  name is kept, not the folder it came from; the audit event (`file.add`) keeps the type, size and
+  hash, not the name.
+- **Files are not scope targets.** A scope lists what may be collected on; a file is material the
+  analyst brings. `investigation create -t file:...` is refused.
+- **How it is analysed.** `collect` runs the local plugins on the files whose type they read,
+  after checking the hash of the stored file: a file modified on disk is not analysed and the run
+  fails. The parsers (Pillow, pypdf, defusedxml) run in a **separate process** started for the
+  purpose, which shares nothing with the CLI, with limits: 1 GB of memory, 30 s of CPU, 45 s in
+  all, no right to write files. An image of more than 60 million pixels is refused before it is
+  decoded; in Office documents only `docProps/core.xml` and `docProps/app.xml` are read, after a
+  size and compression check, and XML entities are refused. Nothing in a file is executed: no
+  macro, link or embedded object is opened.
+- **What the results mean.** Metadata is written by the device or the software, and **anyone can
+  edit or remove it**: it is recorded with a "medium" confidence. A GPS position is where the
+  device was, not necessarily the subject. Facts computed from the content (format, size, pages,
+  perceptual hash) are "high".
+- **Relations.** A file points to the people (`authored_by`, `modified_by`), software
+  (`made_with`), camera model (`taken_with`), company (`attributed_to`) and place (`located_at`)
+  named in its metadata. Two files naming the same author, company, camera model or position give
+  an **inferred** relation (`shares_author`, `shares_organization`, `shares_camera_model`,
+  `shares_location`) with a low confidence: names are not unique and metadata is copied from
+  templates.
 
 ## Notes and hypotheses
 
@@ -607,7 +656,8 @@ my-plugin = "my_package.plugin:MyPlugin"
 | `module` | one of the 12 domains |
 | `supported_targets` | target types it accepts |
 | `required_configuration` | secret names it needs |
-| `method` | `passive` (default) or `direct`; a direct plugin runs only in a scope created with `--allow-direct` |
+| `method` | `passive` (default), `direct` (runs only in a scope created with `--allow-direct`) or `local` (reads added files, gets no network client) |
+| `media_types` | for a `local` plugin: the file types it reads, e.g. `("application/pdf",)`. A local plugin supports `file` targets only, and only local plugins do; the registry refuses any other combination |
 
 **Methods:**
 
@@ -624,7 +674,10 @@ my-plugin = "my_package.plugin:MyPlugin"
 - the timeout and the User-Agent;
 - the guarded `http` and `dns` clients, and `tls` for a direct plugin (during `collect`, bound to
   the plugin's method and the scope, and wrapped so that their responses are kept as evidence);
-- a private `cache_dir`.
+- a private `cache_dir`;
+- for a `file` target only: `file`, the added file (name, sniffed media type, SHA-256 and content,
+  hash already checked), and no network client, secret or cache. A local plugin should parse it
+  through `run_isolated` (`veltrix_cli.plugins.builtin._isolated`), as the built-in ones do.
 
 A plugin that fails to import, or does not respect the contract, is reported by `plugins list`
 and `doctor`; the CLI keeps working. A disabled plugin stays installed but no longer provides its
@@ -681,8 +734,13 @@ placeholders.
 
 ## Limitations of this version
 
-- **Collection coverage.** Only domains, IPs and email addresses. There are no modules yet for
-  people, social networks, images, documents, threats or geography.
+- **Collection coverage.** Domains, IPs and email addresses, plus image and document files added
+  by the analyst. There are no modules yet for people, social networks or threats.
+- **Files.** They are **not scanned for malware**: open the originals with care. The parsers are
+  isolated by a separate process and resource limits, not by a sandbox: they run as your user
+  and the system does not block their network access. Only metadata is read: no text, OCR, face
+  or object recognition, no reverse image search. A password-protected PDF only says that it is
+  protected. Old Office formats (DOC, XLS, PPT), audio and video are not supported.
 - **Direct plugins** look at the home page of a domain only (no URL targets yet) and at one
   certificate. Technology detection relies on a small built-in set of signatures: many
   technologies are not recognized, and a detection is a clue, not a proof.

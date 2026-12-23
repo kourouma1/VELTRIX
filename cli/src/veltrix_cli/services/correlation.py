@@ -46,6 +46,16 @@ OBSERVED: dict[str, tuple[str, str]] = {
     "tls.issuer": ("certified_by", "issuer"),
     "tls.san": ("certificate_covers", "domain"),
     "web.technology": ("uses_technology", "technology"),
+    "image.camera": ("taken_with", "device"),
+    "image.author": ("authored_by", "person"),
+    "document.author": ("authored_by", "person"),
+    "document.last_modified_by": ("modified_by", "person"),
+    "image.software": ("made_with", "software"),
+    "document.creator_tool": ("made_with", "software"),
+    "document.producer": ("made_with", "software"),
+    "document.application": ("made_with", "software"),
+    "document.company": ("attributed_to", "organization"),
+    "geo.coordinates": ("located_at", "place"),
 }
 
 # observed relation shared by several entities -> (inferred relation, reason)
@@ -69,6 +79,26 @@ INFERRED: dict[str, tuple[str, str]] = {
         "shares_certificate_name",
         "The certificates of both cover the same name. CDNs and hosting providers put many unrelated "
         "customers on shared certificates: this does not prove a common owner.",
+    ),
+    "authored_by": (
+        "shares_author",
+        "Both files name the same author in their metadata. Names are not unique, and metadata can be "
+        "edited or copied from a template: this does not prove a common author.",
+    ),
+    "taken_with": (
+        "shares_camera_model",
+        "Both images name the same camera model. Many people own the same model: this does not prove "
+        "the same device or the same photographer.",
+    ),
+    "attributed_to": (
+        "shares_organization",
+        "Both documents name the same company in their metadata. It often comes from a software licence "
+        "or a template: this does not prove a common origin.",
+    ),
+    "located_at": (
+        "shares_location",
+        "Both images carry the same GPS position in their metadata. Positions can be edited or copied: "
+        "this does not prove they were taken together.",
     ),
     "in_network": (
         "shares_network",
@@ -177,7 +207,7 @@ def correlate(session: Session, ref: str) -> Graph:
     for row in rows:
         entity = f"{row.entity_type}:{row.entity_value}"
         counts[entity] += 1
-        origins.setdefault(entity, "observed")
+        origins.setdefault(entity, "target" if row.entity_type == "file" else "observed")
         mapping = OBSERVED.get(row.type)
         if mapping is None:
             continue

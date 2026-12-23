@@ -4,6 +4,7 @@ import logging
 from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
 
+from veltrix_cli.domain.targets import TargetType
 from veltrix_cli.plugins.base import Plugin
 
 GROUP = "veltrix.plugins"
@@ -51,8 +52,14 @@ def _check(cls: object) -> type[Plugin]:
     for attribute in ("name", "version", "description", "author", "module", "supported_targets"):
         if not getattr(cls, attribute, None):
             raise TypeError(f"missing attribute '{attribute}'")
-    if cls.method not in ("passive", "direct"):
+    if cls.method not in ("passive", "direct", "local"):
         raise TypeError(f"unknown collection method '{cls.method}'")
+    # A local plugin reads files only, and only local plugins read files: file runs get no network.
+    reads_files = TargetType.FILE in cls.supported_targets
+    if (cls.method == "local") != reads_files or (reads_files and set(cls.supported_targets) != {TargetType.FILE}):
+        raise TypeError("local plugins must support file targets only, and only they can")
+    if reads_files and not cls.media_types:
+        raise TypeError("a local plugin must declare the media types it reads")
     return cls
 
 

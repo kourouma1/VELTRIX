@@ -7,7 +7,7 @@ import typer
 from rich.text import Text
 
 from veltrix_cli import context
-from veltrix_cli.commands._common import handle_errors, require_ref
+from veltrix_cli.commands._common import handle_errors, human_size, require_ref
 from veltrix_cli.commands.observations import RefArg
 from veltrix_cli.errors import ValidationError
 from veltrix_cli.exit_codes import ExitCode
@@ -23,14 +23,6 @@ app = typer.Typer(
 EvidenceArg = Annotated[str, typer.Argument(help=_("EV-000001 or 1."))]
 SealArg = Annotated[str, typer.Argument(help=_("S-0001 or 1."))]
 MAX_SEAL_FILE = 20_000_000
-
-
-def _size(value: int) -> str:
-    if value < 1024:
-        return f"{value} B"
-    if value < 1024 * 1024:
-        return f"{value / 1024:.1f} KB"
-    return f"{value / 1024 / 1024:.1f} MB"
 
 
 @app.command("list", help=_("List the evidence of an investigation."))
@@ -50,7 +42,7 @@ def list_cmd(
     state.output.table(
         [
             i.as_dict()
-            | {"size": _size(i.size), "sha256": i.sha256[:16] + "…", "redacted": _("yes") if i.redacted else ""}
+            | {"size": human_size(i.size), "sha256": i.sha256[:16] + "…", "redacted": _("yes") if i.redacted else ""}
             for i in items
         ],
         [

@@ -77,3 +77,11 @@ def require_ref(ref: str | None) -> str:
     raise ValidationError(
         "no investigation given", hint="Pass INV-0001, set VELTRIX_INVESTIGATION, or `use INV-0001` in the console."
     )
+
+
+def human_size(value: int) -> str:
+    if value < 1024:
+        return f"{value} B"
+    if value < 1024 * 1024:
+        return f"{value / 1024:.1f} KB"
+    return f"{value / 1024 / 1024:.1f} MB"

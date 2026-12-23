@@ -22,7 +22,7 @@ MODULES: tuple[Module, ...] = (
     Module("email", "Email intelligence", "Syntax, MX, SPF, DKIM, DMARC, documented exposure."),
     Module("social", "Social intelligence", "Public profiles and posts, careful identity correlation."),
     Module("image", "Image intelligence", "EXIF, metadata, perceptual hashes, provenance."),
-    Module("document", "Document intelligence", "PDF, DOCX, XLSX metadata and properties."),
+    Module("document", "Document intelligence", "PDF, DOCX, XLSX, PPTX metadata and properties."),
     Module("threat", "Threat intelligence", "IOCs, public threat feeds, indicator reputation."),
     Module("technology", "Technology intelligence", "Passive detection of web technologies."),
     Module("geo", "Geo intelligence", "Coordinates found in metadata, geographic context."),

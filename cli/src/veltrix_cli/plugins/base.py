@@ -47,6 +47,16 @@ class Observation:
 
 
 @dataclass(frozen=True)
+class LocalFile:
+    """A file the analyst added to the investigation: untrusted bytes, already hash-checked."""
+
+    name: str  # the original file name, without its folder
+    media_type: str  # sniffed from the content, not from the name
+    sha256: str
+    content: bytes
+
+
+@dataclass(frozen=True)
 class PluginContext:
     """What a plugin may use: its configuration and secrets, the guarded network clients, its cache."""
 
@@ -57,6 +67,7 @@ class PluginContext:
     http: "HttpClient | None" = None
     dns: "Resolver | None" = None
     tls: "TlsProber | None" = None  # only given to direct plugins, for in-scope hosts
+    file: LocalFile | None = None  # for file targets only; such runs get no network client
     cache_dir: Path | None = None  # private directory of this plugin only
 
     def require_http(self) -> "HttpClient":
@@ -68,6 +79,11 @@ class PluginContext:
         if self.dns is None:
             raise RuntimeError("this plugin needs the DNS client")
         return self.dns
+
+    def require_file(self) -> LocalFile:
+        if self.file is None:
+            raise RuntimeError("this plugin needs a file target")
+        return self.file
 
     def require_tls(self) -> "TlsProber":
         if self.tls is None:
@@ -85,7 +101,9 @@ class Plugin(ABC):
     required_configuration: ClassVar[tuple[str, ...]] = ()  # secret names the plugin needs
     # passive: third-party sources only. direct: ordinary requests to the target itself, run only
     # when the investigation's scope authorizes it. The CLI enforces it on every network call.
+    # local: analysis of a file the analyst added (file targets only), with no network client.
     method: ClassVar[str] = "passive"
+    media_types: ClassVar[tuple[str, ...]] = ()  # local plugins: the file types they read
 
     @abstractmethod
     def validate(self, target: Target, context: PluginContext) -> None:

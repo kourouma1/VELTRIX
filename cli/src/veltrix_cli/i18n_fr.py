@@ -229,7 +229,7 @@ FR: dict[str, str] = {
     "Syntax, MX, SPF, DKIM, DMARC, documented exposure.": "Syntaxe, MX, SPF, DKIM, DMARC, expositions documentées.",
     "Public profiles and posts, careful identity correlation.": "Profils et publications publics, corrélation prudente.",
     "EXIF, metadata, perceptual hashes, provenance.": "EXIF, métadonnées, empreintes perceptuelles, provenance.",
-    "PDF, DOCX, XLSX metadata and properties.": "Métadonnées et propriétés PDF, DOCX, XLSX.",
+    "PDF, DOCX, XLSX, PPTX metadata and properties.": "Métadonnées et propriétés PDF, DOCX, XLSX, PPTX.",
     "IOCs, public threat feeds, indicator reputation.": "IOC, flux publics de menaces, réputation des indicateurs.",
     "Passive detection of web technologies.": "Détection passive des technologies web.",
     "Coordinates found in metadata, geographic context.": "Coordonnées trouvées dans les métadonnées, contexte géographique.",
@@ -460,12 +460,6 @@ FR: dict[str, str] = {
     "visitor would. Never scanning or exploitation.": "Autoriser aussi le contact direct : une requête HTTPS "
     "ordinaire et une poignée de main TLS par cible du périmètre, comme le ferait un visiteur. Jamais de scan ni "
     "d'exploitation.",
-    "Collect on the targets of an investigation. Every target must be inside its authorized scope; by default all "
-    "concrete targets of the scope are used. Plugins that contact the targets directly run only if the scope "
-    "authorizes it (investigation create --allow-direct).": "Collecter sur les cibles d'une investigation. Chaque "
-    "cible doit être dans son périmètre autorisé ; par défaut, toutes les cibles concrètes du périmètre sont "
-    "utilisées. Les plugins qui contactent directement les cibles ne s'exécutent que si le périmètre l'autorise "
-    "(investigation create --allow-direct).",
     "Collection for {ref} (passive + direct): {runs} run(s) on {targets} target(s)": "Collecte pour {ref} "
     "(passive + directe) : {runs} exécution(s) sur {targets} cible(s)",
     "Create an investigation. Passive collection is always authorized; direct contact with the targets only with "
@@ -547,6 +541,32 @@ FR: dict[str, str] = {
     "unknown seal format": "format de scellé inconnu",
     "the manifest no longer matches its hash": "le manifeste ne correspond plus à son empreinte",
     "the signature does not match the manifest": "la signature ne correspond pas au manifeste",
+    "'{value}' is not a file reference": "« {value} » n'est pas une référence de fichier",
+    "A file is named by its SHA-256 (64 hex).": "Un fichier se désigne par son SHA-256 (64 caractères hexadécimaux).",
+    "Add an image or a document (type read from its content, 50 MB at most).": "Ajouter une image ou un document (type lu dans son contenu, 50 Mo au plus).",
+    "Add them to an investigation with `veltrix file add`.": "Ajoutez-les à une investigation avec `veltrix file add`.",
+    "Added": "Ajouté",
+    "Analyse it with `veltrix collect` (or --target file:{sha}).": "Analysez-le avec `veltrix collect` (ou --target file:{sha}).",
+    "Collect on the targets of an investigation. Every target must be inside its authorized scope; by default all concrete targets of the scope are used. Plugins that contact the targets directly run only if the scope authorizes it (investigation create --allow-direct). Files added with `veltrix file add` are analysed offline, in an isolated process.": "Collecter sur les cibles d'une investigation. Chaque cible doit être dans son périmètre autorisé ; par défaut, toutes les cibles concrètes du périmètre sont utilisées. Les plugins qui contactent directement les cibles ne s'exécutent que si le périmètre l'autorise (investigation create --allow-direct). Les fichiers ajoutés avec `veltrix file add` sont analysés hors ligne, dans un processus isolé.",
+    "Files added by the analyst were analysed offline, in an isolated process. Their metadata is written by software and anyone can edit it: authors, dates and GPS positions are leads, not proof. The files were not scanned for malware.": "Les fichiers ajoutés par l'analyste ont été analysés hors ligne, dans un processus isolé. Leurs métadonnées sont écrites par des logiciels et modifiables par n'importe qui : auteurs, dates et positions GPS sont des pistes, pas des preuves. Les fichiers n'ont pas été analysés par un antivirus.",
+    "Images and documents added to an investigation. They are kept as evidence and analysed offline by `veltrix collect`, in an isolated process.": "Images et documents ajoutés à une investigation. Ils sont conservés comme preuves et analysés hors ligne par `veltrix collect`, dans un processus isolé.",
+    "List the files added to an investigation.": "Lister les fichiers ajoutés à une investigation.",
+    "No file yet. Add one with `veltrix file add <path>`.": "Aucun fichier pour l'instant. Ajoutez-en un avec `veltrix file add <chemin>`.",
+    "Supported: JPEG, PNG, TIFF, WebP and GIF images, PDF, DOCX, XLSX and PPTX documents.": "Pris en charge : images JPEG, PNG, TIFF, WebP et GIF, documents PDF, DOCX, XLSX et PPTX.",
+    "The file to add.": "Le fichier à ajouter.",
+    "Use `veltrix file list` and give 8+ characters of its SHA-256.": "Utilisez `veltrix file list` et donnez au moins 8 caractères de son SHA-256.",
+    "cannot store the file: {details}": "impossible d'enregistrer le fichier : {details}",
+    "file {sha256} is not in this investigation": "le fichier {sha256} n'est pas dans cette investigation",
+    "files are not scope targets": "les fichiers ne sont pas des cibles de périmètre",
+    "no single file of this investigation matches '{text}'": "aucun fichier unique de cette investigation ne correspond à « {text} »",
+    "this file is already in {ref} as {evidence}": "ce fichier est déjà dans {ref} sous {evidence}",
+    "{evidence} added: {name} ({media_type}, {size}), SHA-256 {sha}": "{evidence} ajouté : {name} ({media_type}, {size}), SHA-256 {sha}",
+    "{path} is empty": "{path} est vide",
+    "{path} is larger than {limit} MB": "{path} dépasse {limit} Mo",
+    "{path} is not a regular file": "{path} n'est pas un fichier ordinaire",
+    "{path}: unsupported file type": "{path} : type de fichier non pris en charge",
+    "{ref} is not active: no file can be added": "{ref} n'est pas active : aucun fichier ne peut être ajouté",
+    "local": "local",
 }
 
 # Texts translated at run time from a variable: listed here so the tests can check them.
@@ -575,6 +595,7 @@ DYNAMIC: tuple[str, ...] = (
     "modified",
     "passive",
     "direct",
+    "local",
     "collect",
     "manual",
     "bad_signature",
