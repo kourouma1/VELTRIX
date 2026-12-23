@@ -4,10 +4,12 @@
 scripts or in CI pipelines. It is a standalone Python program: it needs no web application, no
 API server and no database server.
 
-**Status: version 0.16.0.** This version provides:
+**Status: version 0.17.0.** This version provides:
 
 - the configuration, profiles and secrets, kept in the **system keyring** when one is available;
-- investigations and their authorized scope;
+- investigations and their authorized scope, which can **change over time** (targets added or
+  removed, end extended, direct contact allowed or withdrawn), each change with its reason, kept
+  in a history that reports show;
 - the local audit trail;
 - **passive collection** with fifteen built-in plugins (DNS, RDAP domain, Certificate
   Transparency subdomains, reverse DNS, RDAP IP, email DNS configuration, threat lists, GreyNoise,
@@ -163,7 +165,8 @@ uses commands, options and choices that exist.
 | `veltrix help [COMMAND…]` | Detailed help of a command, with examples. |
 | `veltrix version` | Version of the CLI and of Python. |
 | `veltrix doctor [--network]` | Checks Python, the configuration and its permissions, the data directory, the database schema and the plugins. |
-| `veltrix investigation create \| list \| show \| close \| delete` | Investigations and their authorized scope. |
+| `veltrix investigation create \| list \| show \| extend \| close \| delete` | Investigations and their authorized scope. |
+| `veltrix investigation scope add \| remove \| allow-direct \| passive-only \| history` | Changes of the scope, each with a reason (`-r`), and their history. |
 | `veltrix collect [REF] [-t TARGET] [-m MODULE] [-p PLUGIN] [--preset NAME]` | Passive collection inside the scope. |
 | `veltrix presets list \| show \| set \| remove` | Collection presets: named choices of modules and plugins. |
 | `veltrix observations list [REF] [-t] [--type] [-p] [--source] [--min-confidence] [--since] [-q] [--sort] [-l]` | Observed facts with their source. |
@@ -276,6 +279,33 @@ veltrix investigation create --name "Web audit" \
   `INV-0002`, so the audit trail never mixes two investigations.
 - **Deletion.** `delete` removes the scope, the runs and the observations. It asks for
   confirmation in a terminal and requires `--yes` in scripts.
+
+### Changing the scope
+
+A mission rarely keeps its first scope: the client adds a domain, removes a range, extends the
+end date. Each change needs a **reason** of at least 10 characters (`-r`): an amendment, a ticket,
+an email from the client.
+
+```sh
+veltrix investigation scope add 1 -t www.example.org -r "Amendment 1 of engagement ENG-2026-014"
+veltrix investigation scope remove 1 -t 203.0.113.0/24 -r "Range withdrawn by the client"
+veltrix investigation scope allow-direct 1 -r "Written agreement of the client, ticket SEC-7"
+veltrix investigation scope passive-only 1 -r "End of the test window"
+veltrix investigation extend 1 -e 30d -r "Engagement extended until the end of January"
+veltrix investigation scope history 1
+```
+
+- **History.** Every change is kept, oldest first, with its date, system user and reason, and
+  is never rewritten. `investigation show` and every report print it. Investigations created
+  before 0.17.0 get their creation as the first entry, taken from their stored scope.
+- **Rules.** A closed investigation never changes. An expired one must be extended first.
+  `extend` counts the new end from now; it must come after the current end and within one year.
+  An end date is never moved earlier: close the investigation instead. A scope keeps one target
+  at least and 200 at most.
+- **Removed targets.** No new collection can touch them. What was already collected stays, and
+  shows as out of scope in the entities and reports.
+- **Audit.** Each change writes an event with counts and kinds only; the target values and the
+  reason stay in the history.
 
 ## Collection
 
@@ -732,6 +762,7 @@ veltrix report INV-0001 -F stix --tlp green -f bundle.json   # STIX 2.1, TLP:GRE
 A report holds only stored data:
 
 - the investigation and its scope;
+- the history of that scope, with the reason of each change;
 - a summary with the counts;
 - every collection run, failures included;
 - the observed facts, grouped by entity, with source and confidence;
@@ -815,6 +846,8 @@ connection goes to that very address on port 443. One handshake, TLS 1.2 or late
 The following actions write an append-only event to the local database:
 
 - each creation, closure and deletion of an investigation;
+- each change of a scope: targets added or removed, end extended, direct contact allowed or
+  withdrawn;
 - each collection;
 - each refused collection;
 - each generated report;
@@ -1027,3 +1060,6 @@ placeholders.
   is not checked.
 - **Network.** DNS rebinding is reduced but not fully excluded (see the network policy).
 - **PostgreSQL.** No driver is installed.
+- **Scope history and seals.** Seal manifests list the evidence, not the scope: a change of the
+  scope is not signed. The history lives in the local database, like the audit trail; someone who
+  can write to that file can alter both.

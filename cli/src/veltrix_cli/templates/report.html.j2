@@ -64,6 +64,18 @@
   <tr><th>{{ _("Expires") }}</th><td>{{ inv.expires_at | when }}</td></tr>
 </table>
 
+<h2>{{ _("Scope history") }}</h2>
+{% if data.scope_history %}
+<table>
+  <tr><th>#</th><th>{{ _("Date") }}</th><th>{{ _("Change") }}</th><th>{{ _("Details") }}</th><th>{{ _("By") }}</th><th>{{ _("Reason") }}</th></tr>
+  {% for c in data.scope_history %}
+  <tr><td>{{ c.number }}</td><td>{{ c.changed_at | when }}</td><td>{{ c.label }}</td><td class="mono">{{ c.summary }}</td><td>{{ c.actor }}</td><td>{{ c.reason or "—" }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>{{ _("No change recorded: this investigation was created before the scope history existed.") }}</p>
+{% endif %}
+
 <h2>{{ _("Summary") }}</h2>
 <div class="cards">
   <div class="card"><b>{{ s.observations }}</b>{{ _("Observations") }}</div>

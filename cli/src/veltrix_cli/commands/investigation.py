@@ -7,26 +7,77 @@ import typer
 from veltrix_cli import context
 from veltrix_cli.commands._common import ask, handle_errors, interactive, require_ref
 from veltrix_cli.domain.scope import Method, Scope, parse_expiry
-from veltrix_cli.domain.targets import parse_target
+from veltrix_cli.domain.targets import Target, parse_target
 from veltrix_cli.errors import ValidationError
 from veltrix_cli.i18n import _
 from veltrix_cli.paths import evidence_dir
 from veltrix_cli.services import evidence, investigations
 from veltrix_cli.services.audit import current_actor
 from veltrix_cli.services.investigations import Investigation
+from veltrix_cli.services.scope_changes import ScopeChange
 
 app = typer.Typer(help=_("Create and manage investigations within an authorized scope."), no_args_is_help=True)
 STATUSES = ("active", "closed", "expired")
 REF_HELP = _("INV-0001 or 1. Default: the investigation selected with `use` (VELTRIX_INVESTIGATION).")
 RefArg = Annotated[str | None, typer.Argument(help=REF_HELP, envvar="VELTRIX_INVESTIGATION", show_envvar=False)]
+ReasonOpt = Annotated[
+    str | None,
+    typer.Option(
+        "--reason", "-r", help=_("Why the scope changes (amendment, ticket, email from the client). Required.")
+    ),
+]
+ScopeTargetsOpt = Annotated[
+    list[str] | None,
+    typer.Option("--target", "-t", help=_("Target, as type:value or a value whose type is detected. Repeatable.")),
+]
+HISTORY_COLUMNS = [
+    ("number", "#"),
+    ("changed_at", _("Date")),
+    ("change", _("Change")),
+    ("summary", _("Details")),
+    ("actor", _("By")),
+    ("reason", _("Reason")),
+]
+
+scope_app = typer.Typer(
+    help=_("Change the scope of an investigation over time: every change needs a reason and is kept."),
+    no_args_is_help=True,
+)
+app.add_typer(scope_app, name="scope")
 
 
-def _show(ctx: typer.Context, item: Investigation) -> None:
+def _show(ctx: typer.Context, item: Investigation, history: list[ScopeChange] | None = None) -> None:
     output = context.get(ctx).output
     if output.json:
-        output.data(item.as_dict())
+        payload = item.as_dict()
+        if history is not None:
+            payload["scope_history"] = [c.as_dict() for c in history]
+        output.data(payload)
         return
     output.record(item.as_dict(), title=f"{item.ref} · {item.name}")
+    if history and not output.csv:
+        output.table(_history_rows(history), HISTORY_COLUMNS, title=_("Scope history"))
+
+
+def _history_rows(history: list[ScopeChange]) -> list[dict[str, object]]:
+    return [c.as_dict() | {"change": c.label(), "summary": c.summary()} for c in history]
+
+
+def _reason(reason: str | None) -> str:
+    return ask(reason, _("Reason of the change"))
+
+
+def _targets(raw: list[str] | None) -> list[Target]:
+    if not raw:
+        raise ValidationError("give at least one target", hint="Add --target domain:example.org.")
+    return [parse_target(t) for t in raw]
+
+
+def _changed(ctx: typer.Context, message: str, item: Investigation, change: ScopeChange) -> None:
+    output = context.get(ctx).output
+    output.success(message)
+    if output.json:
+        output.data({"investigation": item.as_dict(), "change": change.as_dict()})
 
 
 @app.command(
@@ -141,7 +192,108 @@ def list_cmd(
 def show(ctx: typer.Context, ref: RefArg = None) -> None:
     with context.get(ctx).database.session() as session:
         item = investigations.show(session, require_ref(ref))
-    _show(ctx, item)
+        history = investigations.history(session, item.ref)
+    _show(ctx, item, history)
+
+
+@app.command(
+    "extend",
+    help=_("Move the end of the authorization later, with a reason. An expired investigation becomes active again."),
+)
+@handle_errors
+def extend(
+    ctx: typer.Context,
+    ref: RefArg = None,
+    expires: Annotated[
+        str | None,
+        typer.Option("--expires", "-e", help=_("New end, counted from now: 30d, 12h, 2w or a date.")),
+    ] = None,
+    reason: ReasonOpt = None,
+) -> None:
+    state = context.get(ctx)
+    expires_at = parse_expiry(ask(expires, _("New end (30d, 2w, 2027-01-31)")))
+    with state.database.session() as session:
+        item, change = investigations.extend(session, require_ref(ref), expires_at, _reason(reason))
+    _changed(
+        ctx,
+        _("{ref} authorized until {date} UTC").format(ref=item.ref, date=f"{item.expires_at:%Y-%m-%d %H:%M}"),
+        item,
+        change,
+    )
+
+
+@scope_app.command("add", help=_("Add targets to the scope, with a reason."))
+@handle_errors
+def scope_add(
+    ctx: typer.Context, ref: RefArg = None, targets: ScopeTargetsOpt = None, reason: ReasonOpt = None
+) -> None:
+    state = context.get(ctx)
+    wanted = _targets(targets)
+    with state.database.session() as session:
+        item, change = investigations.add_targets(session, require_ref(ref), wanted, _reason(reason))
+    skipped = len(set(wanted)) - len(change.targets)
+    _changed(ctx, _("{count} target(s) added to {ref}").format(count=len(change.targets), ref=item.ref), item, change)
+    if skipped:
+        state.output.info(_("{count} target(s) were already in the scope.").format(count=skipped))
+
+
+@scope_app.command(
+    "remove",
+    help=_("Take targets out of the scope, with a reason. What was collected on them stays, marked out of scope."),
+)
+@handle_errors
+def scope_remove(
+    ctx: typer.Context, ref: RefArg = None, targets: ScopeTargetsOpt = None, reason: ReasonOpt = None
+) -> None:
+    state = context.get(ctx)
+    wanted = _targets(targets)
+    with state.database.session() as session:
+        item, change = investigations.remove_targets(session, require_ref(ref), wanted, _reason(reason))
+    _changed(
+        ctx, _("{count} target(s) removed from {ref}").format(count=len(change.targets), ref=item.ref), item, change
+    )
+
+
+@scope_app.command(
+    "allow-direct",
+    help=_(
+        "Also authorize direct contact: one ordinary HTTPS request and one TLS handshake per in-scope target. "
+        "A reason is required."
+    ),
+)
+@handle_errors
+def scope_allow_direct(ctx: typer.Context, ref: RefArg = None, reason: ReasonOpt = None) -> None:
+    state = context.get(ctx)
+    with state.database.session() as session:
+        item, change = investigations.set_direct(session, require_ref(ref), True, _reason(reason))
+    _changed(ctx, _("{ref} now allows direct contact").format(ref=item.ref), item, change)
+
+
+@scope_app.command(
+    "passive-only", help=_("Withdraw direct contact: only passive collection stays authorized. A reason is required.")
+)
+@handle_errors
+def scope_passive_only(ctx: typer.Context, ref: RefArg = None, reason: ReasonOpt = None) -> None:
+    state = context.get(ctx)
+    with state.database.session() as session:
+        item, change = investigations.set_direct(session, require_ref(ref), False, _reason(reason))
+    _changed(ctx, _("{ref} now allows passive collection only").format(ref=item.ref), item, change)
+
+
+@scope_app.command("history", help=_("Every change of the scope, oldest first, with its date, author and reason."))
+@handle_errors
+def scope_history(ctx: typer.Context, ref: RefArg = None) -> None:
+    state = context.get(ctx)
+    with state.database.session() as session:
+        history = investigations.history(session, require_ref(ref))
+    if state.output.json:
+        state.output.data([c.as_dict() for c in history])
+        return
+    state.output.table(
+        _history_rows(history),
+        HISTORY_COLUMNS,
+        empty=_("No change recorded: this investigation was created before the scope history existed."),
+    )
 
 
 @app.command("close", help=_("Close an investigation: its scope no longer authorizes anything."))

@@ -27,6 +27,7 @@ from veltrix_cli.services import (
     evidence,
     investigations,
     observations,
+    scope_changes,
     seals,
     stix,
     timestamps,
@@ -155,6 +156,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None, tsa_roots:
     notes = annotations.list_all(session, ref, Kind.NOTE)
     hypotheses = annotations.list_all(session, ref, Kind.HYPOTHESIS)
     sealed = seals.list_seals(session, ref)
+    history = investigations.history(session, ref)
     stamps = timestamps.check(session, tsa_roots, investigations.get_row(session, ref)) if tsa_roots is not None else []
     by_entity: dict[str, list[dict[str, object]]] = defaultdict(list)
     for fact in facts:
@@ -169,6 +171,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None, tsa_roots:
             "complete": len(facts) < MAX_OBSERVATIONS and len(proofs) < MAX_OBSERVATIONS and not graph.truncated,
         },
         "investigation": investigation.as_dict(),
+        "scope_history": [c.as_dict() | {"label": c.label(), "summary": c.summary()} for c in history],
         "summary": {
             "observations": len(facts),
             "entities": len(graph.entities),
@@ -181,6 +184,7 @@ def build(session: Session, ref: str, *, now: datetime | None = None, tsa_roots:
             "hypotheses": len(hypotheses),
             "seals": len(sealed),
             "timestamps": len(stamps),
+            "scope_changes": sum(1 for c in history if c.kind != scope_changes.CREATED),
         },
         "runs": [r.as_dict() for r in runs],
         "observations": dict(sorted(by_entity.items())),
@@ -250,6 +254,18 @@ def to_markdown(data: dict[str, Any]) -> str:
             [_("Created"), inv["created_at"]],
             [_("Expires"), inv["expires_at"]],
         ],
+    )
+    out += [f"## {md(_('Scope history'))}", ""]
+    out += (
+        _md_table(
+            ["#", _("Date"), _("Change"), _("Details"), _("By"), _("Reason")],
+            [
+                [c["number"], c["changed_at"], c["label"], c["summary"], c["actor"], c["reason"]]
+                for c in data["scope_history"]
+            ],
+        )
+        if data["scope_history"]
+        else [md(_("No change recorded: this investigation was created before the scope history existed.")), ""]
     )
     out += [f"## {md(_('Summary'))}", ""]
     out += _md_table(

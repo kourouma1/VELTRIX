@@ -26,7 +26,7 @@
 
 > [!NOTE]
 > **Projet en cours de construction.** Ce README décrit l'état réel du dépôt et évoluera à chaque lot livré.
-> La version 0.16.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
+> La version 0.17.0 collecte passivement sur les **domaines, IP, adresses e-mail et pseudonymes** (DNS, RDAP, SPF/DMARC,
 > sous-domaines vus dans les journaux de certificats) et compare les cibles à des **listes publiques de menaces**
 > (Tor, Feodo Tracker, Spamhaus DROP, OpenPhish) sans les envoyer à leurs mainteneurs, et interroge URLhaus et
 > ThreatFox (abuse.ch), AlienVault OTX et VirusTotal avec vos clés. Elle cherche aussi les **comptes publics** portant un pseudonyme sur dix
@@ -78,6 +78,7 @@ menaces, technologies, géographie, relations et rapports.
 |---|---|
 | **Socle** | 🟢 Configuration et profils, secrets (trousseau système ou fichier), sortie tableau ou JSON, codes de sortie, journalisation, diagnostic (`doctor`). |
 | **Investigations** | 🟢 Création avec périmètre autorisé (responsable, motif, cibles, expiration, méthodes), liste, clôture, suppression. Méthode passive toujours autorisée, contact direct seulement avec `--allow-direct`. |
+| **Évolution du périmètre** | 🟢 `investigation scope add`, `remove`, `allow-direct`, `passive-only` et `investigation extend` : chaque changement exige un motif (`-r`), reste dans un historique jamais réécrit (`investigation scope history`) et figure dans les rapports. Une investigation clôturée ne change plus ; une investigation expirée doit d'abord être prolongée ; une date de fin n'est jamais avancée. |
 | **Collecte passive** | 🟢 Quinze plugins intégrés : DNS, RDAP domaine, sous-domaines par Certificate Transparency (crt.sh), DNS inverse, RDAP IP, configuration e-mail (MX, SPF, DMARC), listes de menaces, GreyNoise, Shodan InternetDB, URLhaus, ThreatFox, AlienVault OTX, VirusTotal, pseudonymes et liens déclarés. |
 | **Menaces** | 🟢 `threat-feeds` : listes publiques téléchargées entières et comparées **en local**, la cible n'est jamais envoyée (relais de sortie Tor, serveurs de commande Feodo Tracker d'abuse.ch, réseaux Spamhaus DROP, URL d'hameçonnage OpenPhish). Chaque liste est gardée une heure, vérifiée par son empreinte et conservée comme preuve à chaque collecte. `greynoise` (balayages d'internet vus par GreyNoise) et `internetdb` (ports, noms, produits et vulnérabilités signalées par Shodan) reçoivent l'adresse IP. Aucune clé d'API pour ces trois plugins. Avec une clé abuse.ch gratuite (`veltrix config secret set abusech_auth_key`), `urlhaus` (URL de diffusion de malwares sur un hôte, fichiers téléchargés) et `threatfox` (indicateurs de compromission, famille de malware, confiance du rapporteur) ; la clé part uniquement dans un en-tête et n'est jamais conservée. Avec vos clés, `otx` (rapports « pulses » de la communauté AlienVault OTX, familles de malware et techniques ATT&CK citées) et `virustotal` (verdicts des moteurs de sécurité, catégories, score de la communauté ; consultation seulement, rien n'est jamais soumis à l'analyse, 4 requêtes par minute avec une clé gratuite). Sans clé, ces plugins sont sautés et la collecte le dit. Une inscription sur une liste est un fait sur la liste, pas un verdict sur le propriétaire ; une absence ne prouve rien. |
 | **Contact direct** | 🟢 Deux plugins, exécutés seulement si le périmètre l'autorise : `web-tech` (technologies web, en-têtes de sécurité présents ou absents, attributs des cookies, à partir d'une requête HTTPS sur la page d'accueil) et `tls-cert` (certificat du port 443 : noms, émetteur, validité, clé, confiance). Les valeurs des cookies ne sont jamais conservées. |
@@ -105,7 +106,7 @@ une bannière : un logo ASCII dessiné avec pyfiglet dans une police tirée au h
 chiffres (plugins, modules disponibles, investigations actives) et d'une astuce.
 
 ```text
-       =[ veltrix v0.16.0 · VELTRIX OSINT                                ]
+       =[ veltrix v0.17.0 · VELTRIX OSINT                                ]
 + -- --=[ 20 plugins · 12/12 modules disponibles                         ]
 + -- --=[ 1 investigation(s) active(s) · mode passif                     ]
 + -- --=[ Usage autorisé uniquement : toute collecte exige un périmètre  ]
@@ -130,6 +131,9 @@ veltrix investigation create \
   --target example.org --target '*.example.net' --target 203.0.113.0/24 --expires 30d
 veltrix collect INV-0001                      # toutes les cibles concrètes du périmètre
 veltrix collect INV-0001 -t www.example.net   # couverte par *.example.net
+veltrix investigation scope add INV-0001 -t example.com -r "Avenant 1 du mandat ENG-2026-014"   # motif obligatoire
+veltrix investigation extend INV-0001 -e 30d -r "Mission prolongée jusqu'à fin janvier"
+veltrix investigation scope history INV-0001  # chaque changement, sa date, son auteur et son motif
 veltrix collect INV-0001 --preset discreet    # préréglage : aucun service de recherche ne reçoit les cibles
 veltrix presets list                          # infrastructure, threat, identity, files, quick, discreet + les vôtres
 veltrix investigation create --name "Audit web" --purpose "Mission ENG-2026-015, autorisation écrite" \
@@ -172,7 +176,7 @@ français simple, avec des exemples. Dans la console, tapez `help collect`.
 | `veltrix evidence …` | Preuves : liste, détail, export, vérification des empreintes, scellés signés |
 | `veltrix note …` / `veltrix hypothesis …` | Notes et hypothèses de l'analyste |
 | `veltrix report` | Rapport HTML, Markdown ou JSON, ou lot STIX 2.1, à partir des données stockées |
-| `veltrix investigation …` | Investigations et périmètre autorisé |
+| `veltrix investigation …` | Investigations et périmètre autorisé ; `investigation scope …` et `extend` le font évoluer, avec motif et historique |
 | `veltrix plugins …` / `veltrix modules …` | Plugins (dont `check` pour tester les sources) et domaines de renseignement |
 | `veltrix audit list` | Journal d'audit |
 | `veltrix config …` | Réglages, langue, profils et secrets |
@@ -250,7 +254,8 @@ uv run veltrix report 1 -F html -f rapport.html
 - **Périmètre obligatoire.** Une investigation déclare un responsable, un motif, des cibles et une date d'expiration.
   Les cibles privées, internes ou trop larges sont refusées : IP privées, `.local`, plages plus larges qu'un /16.
 - **Traçabilité.** Chaque action sensible est inscrite dans un journal d'audit. Ce journal garde le nombre et le type
-  des cibles, jamais leurs valeurs.
+  des cibles, jamais leurs valeurs. Chaque changement de périmètre garde en plus son motif et son auteur dans
+  l'historique du périmètre, repris par les rapports.
 - **Secrets.** Aucune clé n'est écrite dans le code ni commitée. Dans la CLI, un secret passe par une saisie masquée,
   l'entrée standard ou une variable `VELTRIX_SECRET_*`. Il est rangé dans le **trousseau système** quand il en existe
   un (sinon dans le fichier de configuration, lisible par son seul propriétaire), et n'est jamais affiché.
@@ -311,6 +316,7 @@ Le modèle de sécurité complet est décrit dans [`SECURITY_ARCHITECTURE.md`](S
 - [x] Export STIX 2.1 avec marquage TLP (faits observés seulement, sans indicateurs ni inférences)
 - [x] Module personnes : présence d'un pseudonyme sur dix plateformes, avec minimisation des données
 - [x] Module réseaux sociaux : liens déclarés et vérifiés, sans collecte de publications
+- [x] Évolution du périmètre dans le temps : ajout et retrait de cibles, prolongation, contact direct, avec motif et historique
 - [ ] Mode connecté à l'API VELTRIX
 
 ## Contribuer

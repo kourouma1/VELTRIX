@@ -252,10 +252,153 @@ GUIDES: dict[str, Guide] = {
         ),
     ),
     "investigation show": _g(
-        "Shows one investigation: its reason, owner, dates, methods and every target of its scope.",
-        "Affiche une investigation : sa raison, son responsable, ses dates, ses méthodes et chaque cible de son périmètre.",
+        "Shows one investigation: its reason, owner, dates, methods, every target of its scope and the history "
+        "of that scope.",
+        "Affiche une investigation : sa raison, son responsable, ses dates, ses méthodes, chaque cible de son "
+        "périmètre et l'historique de ce périmètre.",
         (("veltrix investigation show 1", "Show INV-0001.", "Afficher INV-0001."),),
         (REF_TIP,),
+    ),
+    "investigation extend": _g(
+        "Moves the end of the authorization later, when the client extends the mission. The new end is counted "
+        "from now and must come after the current one. An expired investigation becomes active again.",
+        "Repousse la fin de l'autorisation, quand le client prolonge la mission. La nouvelle fin se compte à partir "
+        "de maintenant et doit venir après l'actuelle. Une investigation expirée redevient active.",
+        (
+            (
+                'veltrix investigation extend 1 -e 30d -r "Mission prolongée, avenant 2"',
+                "30 more days from now, with the reason.",
+                "30 jours de plus à partir de maintenant, avec le motif.",
+            ),
+            (
+                'veltrix investigation extend 1 -e 2027-03-31 -r "Ticket SEC-42 renouvelé"',
+                "Until the end of 31 March 2027 (UTC).",
+                "Jusqu'à la fin du 31 mars 2027 (UTC).",
+            ),
+        ),
+        (
+            (
+                "Each step lasts one year at most from the day you extend.",
+                "Chaque prolongation dure un an au plus à partir du jour où vous la faites.",
+            ),
+            (
+                "To stop earlier, close the investigation: an end date is never moved earlier.",
+                "Pour arrêter plus tôt, clôturez l'investigation : une date de fin n'est jamais avancée.",
+            ),
+            REF_TIP,
+        ),
+    ),
+    "investigation scope": _g(
+        "Changes the scope of an investigation while the work goes on: add or remove targets, allow or withdraw "
+        "direct contact. Each change needs a reason (an amendment, a ticket, an email from the client) and stays in "
+        "the history, which reports show.",
+        "Fait évoluer le périmètre d'une investigation pendant le travail : ajouter ou retirer des cibles, autoriser "
+        "ou retirer le contact direct. Chaque changement demande un motif (un avenant, un ticket, un e-mail du client) "
+        "et reste dans l'historique, que les rapports reprennent.",
+        (
+            (
+                'veltrix investigation scope add 1 -t www.example.org -r "Avenant 1 du mandat"',
+                "Add a target.",
+                "Ajouter une cible.",
+            ),
+            ("veltrix investigation scope history 1", "See every change.", "Voir chaque changement."),
+        ),
+        (
+            (
+                "A closed investigation never changes; an expired one must be extended first.",
+                "Une investigation clôturée ne change plus ; une investigation expirée doit d'abord être prolongée.",
+            ),
+        ),
+    ),
+    "investigation scope add": _g(
+        "Adds targets to the scope. The type of each target is detected, as with `create`. A target already in the "
+        "scope is left as it is.",
+        "Ajoute des cibles au périmètre. Le type de chaque cible est détecté, comme avec `create`. Une cible déjà "
+        "présente reste telle quelle.",
+        (
+            (
+                'veltrix investigation scope add 1 -t www.example.org -r "Avenant 1 du mandat ENG-1"',
+                "One more domain.",
+                "Un domaine de plus.",
+            ),
+            (
+                'veltrix investigation scope add 1 -t 198.51.100.0/24 -t username:alice -r "E-mail du client du 22/12"',
+                "An address range and a username, with the reason.",
+                "Une plage d'adresses et un pseudonyme, avec le motif.",
+            ),
+        ),
+        (
+            (
+                "The reason is kept with the change, not in the audit trail, which keeps only counts and kinds.",
+                "Le motif est gardé avec le changement, pas dans le journal d'audit, qui ne garde que les nombres et "
+                "les types.",
+            ),
+            ("A scope holds 200 targets at most.", "Un périmètre compte 200 cibles au plus."),
+        ),
+    ),
+    "investigation scope remove": _g(
+        "Takes targets out of the scope: no new collection can touch them. What was already collected stays, and "
+        "shows as out of scope in the entities and reports.",
+        "Retire des cibles du périmètre : aucune nouvelle collecte ne peut les toucher. Ce qui a déjà été collecté "
+        "reste, et apparaît hors périmètre dans les entités et les rapports.",
+        (
+            (
+                'veltrix investigation scope remove 1 -t 203.0.113.0/24 -r "Plage retirée par le client"',
+                "Remove an address range.",
+                "Retirer une plage d'adresses.",
+            ),
+        ),
+        (
+            (
+                "Give each target as it appears in `investigation show`. One target at least must remain.",
+                "Donnez chaque cible telle qu'elle apparaît dans `investigation show`. Il doit en rester au moins une.",
+            ),
+        ),
+    ),
+    "investigation scope allow-direct": _g(
+        "Authorizes direct contact for an existing investigation: one ordinary HTTPS request and one TLS handshake "
+        "per in-scope target, as a visitor would. Never scanning or exploitation.",
+        "Autorise le contact direct pour une investigation existante : une requête HTTPS ordinaire et une poignée de "
+        "main TLS par cible du périmètre, comme un visiteur. Jamais de scan ni d'exploitation.",
+        (
+            (
+                'veltrix investigation scope allow-direct 1 -r "Accord écrit du client, ticket SEC-7"',
+                "Allow it, with the written agreement as reason.",
+                "L'autoriser, avec l'accord écrit comme motif.",
+            ),
+        ),
+    ),
+    "investigation scope passive-only": _g(
+        "Withdraws direct contact: from now on, only passive collection is authorized.",
+        "Retire le contact direct : désormais, seule la collecte passive est autorisée.",
+        (
+            (
+                'veltrix investigation scope passive-only 1 -r "Fin de la fenêtre de test"',
+                "Back to passive only.",
+                "Retour au passif seulement.",
+            ),
+        ),
+    ),
+    "investigation scope history": _g(
+        "Lists every change of the scope, oldest first: creation, targets added or removed, expiry extended, direct "
+        "contact allowed or withdrawn, with the date, author and reason.",
+        "Liste chaque changement du périmètre, du plus ancien au plus récent : création, cibles ajoutées ou retirées, "
+        "expiration repoussée, contact direct autorisé ou retiré, avec la date, l'auteur et le motif.",
+        (
+            ("veltrix investigation scope history 1", "The history of INV-0001.", "L'historique d'INV-0001."),
+            (
+                "veltrix --json investigation scope history 1",
+                "As JSON, for a script.",
+                "En JSON, pour un script.",
+            ),
+        ),
+        (
+            (
+                "The history is never rewritten: a target added then removed shows both changes.",
+                "L'historique n'est jamais réécrit : une cible ajoutée puis retirée montre les deux changements.",
+            ),
+            REF_TIP,
+        ),
     ),
     "investigation close": _g(
         "Closes an investigation when the work is over: no collection is possible any more, but everything stays "

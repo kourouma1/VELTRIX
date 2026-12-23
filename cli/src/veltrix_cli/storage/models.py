@@ -70,6 +70,9 @@ class InvestigationRow(Base):
     targets: Mapped[list["ScopeTargetRow"]] = relationship(
         back_populates="investigation", cascade="all, delete-orphan", order_by="ScopeTargetRow.position"
     )
+    changes: Mapped[list["ScopeChangeRow"]] = relationship(
+        back_populates="investigation", cascade="all, delete-orphan", order_by="ScopeChangeRow.position"
+    )
 
     @property
     def ref(self) -> str:
@@ -88,6 +91,25 @@ class ScopeTargetRow(Base):
     investigation: Mapped[InvestigationRow] = relationship(back_populates="targets")
 
     __table_args__ = (Index("ix_scope_targets_investigation", "investigation_id"),)
+
+
+class ScopeChangeRow(Base):
+    """One change of an authorized scope, in order, with who made it and why. Never rewritten."""
+
+    __tablename__ = "scope_changes"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
+    investigation_id: Mapped[str] = mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(UtcDateTime, nullable=False, default=_now)
+    actor: Mapped[str] = mapped_column(String(200), nullable=False)
+    kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    investigation: Mapped[InvestigationRow] = relationship(back_populates="changes")
+
+    __table_args__ = (UniqueConstraint("investigation_id", "position", name="uq_scope_changes_position"),)
 
 
 class AuditEventRow(Base):
