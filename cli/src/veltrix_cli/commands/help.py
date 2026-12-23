@@ -50,7 +50,8 @@ def catalogue(root: Any) -> list[tuple[str, str, list[str]]]:
 
 
 N_ = str  # marks a text for translation where it is shown
-_TYPE_NAMES = {"<list[str]>": N_("VALUE"), "<str>": N_("VALUE"), "<path>": N_("FILE"), "<int>": "N", "<float>": "N"}
+_TYPE_NAMES = {"<list[str]>": N_("VALUE"), "<str>": N_("VALUE"), "<path>": N_("FILE"), "<file>": N_("FILE")}
+_TYPE_NAMES |= {"<int>": "N", "<float>": "N"}
 _TYPE_NAMES |= {"<int range>": "N", "<float range>": "N"}
 
 

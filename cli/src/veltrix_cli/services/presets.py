@@ -43,7 +43,9 @@ BUILTIN: dict[str, Preset] = {
         modules=["domain", "ip", "email", "technology"],
     ),
     "threat": Preset(
-        description=N_("Threat lists and reputation: public lists, GreyNoise, Shodan InternetDB, URLhaus, ThreatFox."),
+        description=N_(
+            "Threat lists and reputation: public lists, GreyNoise, InternetDB, URLhaus, ThreatFox, OTX, VirusTotal."
+        ),
         modules=["threat"],
         plugins=["internetdb"],
     ),

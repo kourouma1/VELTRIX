@@ -20,7 +20,9 @@ MODULES: tuple[Module, ...] = (
     Module("domain", "Domain intelligence", "DNS, registration (RDAP), passive subdomains, TLS certificates."),
     Module("ip", "IP intelligence", "ASN, reverse DNS, approximate geolocation, reputation."),
     Module("email", "Email intelligence", "Syntax, MX, SPF, DKIM, DMARC, documented exposure."),
-    Module("social", "Social intelligence", "Public profiles and posts, careful identity correlation."),
+    Module(
+        "social", "Social intelligence", "Links declared on public accounts, careful identity correlation, no posts."
+    ),
     Module("image", "Image intelligence", "EXIF, metadata, perceptual hashes, provenance."),
     Module("document", "Document intelligence", "PDF, DOCX, XLSX, PPTX metadata and properties."),
     Module("threat", "Threat intelligence", "IOCs, public threat feeds, indicator reputation."),

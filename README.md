@@ -4,7 +4,8 @@
 
 <p align="center">
   <strong>VELTRIX OSINT CLI — le renseignement en sources ouvertes depuis le terminal.</strong><br>
-  Des investigations passives, traçables et dans un périmètre défini, pour analystes autorisés.
+  Des investigations passives, traçables et dans un périmètre défini, pour analystes autorisés.<br>
+  <a href="https://kourouma1.github.io/VELTRIX/">Guide en ligne et référence des 82 commandes</a>
 </p>
 
 <p align="center">
